@@ -9,3 +9,6 @@ This branch shares no history with `main`; pushing here does not start the iOS b
 `sim.js` is the river (no DOM, runs in Node). `render.js` draws it. `main.js` is touch, time and saving.
 
 Away time: 800 steps per real hour, capped at 14,000 (about 17 hours). Saves live in the browser only.
+
+The site sits behind a CDN that caches scripts for 4 hours. When changing any
+script, bump every `?v=` number in `index.html` and `main.js`.

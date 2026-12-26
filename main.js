@@ -1,5 +1,5 @@
-import { Sim, SCENES } from './sim.js';
-import { Renderer } from './render.js';
+import { Sim, SCENES } from './sim.js?v=2';
+import { Renderer } from './render.js?v=2';
 const $ = q => document.querySelector(q), canvas = $('#c');
 const NIGHT = 8000, KEEP = 160, EVERY = 250, PER_HOUR = 800, MAX_AWAY = 14000;
 let R, sim, scene, tool = 'dig', speed = 1, hist = [], view = null, viewArr, away = null, before = null, noticeT = 0;

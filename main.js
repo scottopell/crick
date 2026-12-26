@@ -1,5 +1,5 @@
-import { Sim, SCENES } from './sim.js?v=2';
-import { Renderer } from './render.js?v=2';
+import { Sim, SCENES } from './sim.js?v=3';
+import { Renderer } from './render.js?v=3';
 const $ = q => document.querySelector(q), canvas = $('#c');
 const NIGHT = 8000, KEEP = 160, EVERY = 250, PER_HOUR = 800, MAX_AWAY = 14000;
 let R, sim, scene, tool = 'dig', speed = 1, hist = [], view = null, viewArr, away = null, before = null, noticeT = 0;
@@ -63,7 +63,7 @@ function timeline() { range.max = Math.max(1, hist.length); if (!view) range.val
 function show(s) {
   const N = sim.N; view = s;
   viewArr ??= {}; if (!viewArr.z || viewArr.z.length !== N) for (const k of ['z', 'h', 'veg', 'mud', 'u', 'v']) viewArr[k] = new Float32Array(N);
-  for (let i = 0; i < N; i++) { viewArr.z[i] = s.z[i] / 5000; viewArr.h[i] = s.h[i] / 100; viewArr.veg[i] = s.veg[i] / 255; }
+  for (let i = 0; i < N; i++) { viewArr.z[i] = s.z[i] / 5000; viewArr.h[i] = s.h[i] / 100; viewArr.veg[i] = s.veg[i] / (s.vq || 255); }
   document.body.classList.add('past');
 }
 function showNow() { view = null; document.body.classList.remove('past'); timeline(); }
@@ -75,11 +75,12 @@ cmp.addEventListener('pointerdown', e => { e.preventDefault(); try { cmp.setPoin
 for (const k of ['pointerup', 'pointercancel']) cmp.addEventListener(k, showNow);
 
 // ---------- camera ----------
-function fit() {
+function fit(keep) {
+  const zoom = keep === true && cam.min ? cam.s / cam.min : 1, at = { x: cam.x, y: cam.y };
   const d = Math.min(2, devicePixelRatio || 1); canvas.width = innerWidth * d; canvas.height = innerHeight * d;
   if (!sim) return;
   const a = canvas.width / (sim.W - 3), b = canvas.height / (sim.H - 5); cam.min = Math.min(a, b);
-  cam.s = innerWidth < innerHeight ? Math.max(a, b) : cam.min; cam.x = sim.W / 2; cam.y = sim.H / 2; clampCam();
+  cam.s = cam.min * zoom; cam.x = zoom > 1 ? at.x : sim.W / 2; cam.y = zoom > 1 ? at.y : sim.H / 2; clampCam();
 }
 function clampCam() {
   cam.s = Math.max(cam.min, Math.min(cam.min * 7, cam.s));
@@ -87,7 +88,30 @@ function clampCam() {
   cam.x = c(cam.x, hx, sim.W); cam.y = c(cam.y, hy, sim.H);
 }
 const world = (px, py) => { const d = canvas.width / innerWidth; return { x: (px * d - canvas.width / 2) / cam.s + cam.x, y: (py * d - canvas.height / 2) / cam.s + cam.y }; };
-addEventListener('resize', fit);
+addEventListener('resize', () => fit(true)); // a sliding browser toolbar must not reset the zoom
+function zoomBy(f) { if (!sim) return; cam.s *= f; clampCam(); }
+$('#zin').onclick = () => zoomBy(1.6); $('#zout').onclick = () => zoomBy(1 / 1.6);
+$('#full').onclick = () => { cam.s = cam.min; clampCam(); };
+// The map appears only while zoomed in: whole land, with a box around the visible part.
+const map = $('#map'), mc = map.getContext('2d'); let mapT = 0, mapOn = false;
+function drawMap(f) {
+  const on = cam.s > cam.min * 1.02;
+  if (on !== mapOn) { mapOn = on; document.body.classList.toggle('zoomed', on); }
+  $('#zout').disabled = !on; $('#zin').disabled = cam.s >= cam.min * 6.99;
+  if (!on) return;
+  const { W, H } = sim, now = performance.now();
+  if (map.width !== W || map.height !== H || !map.img) { map.width = W; map.height = H; map.img = mc.createImageData(W, H); mapT = 0; }
+  if (now - mapT > 250) {
+    mapT = now; const d = map.img.data;
+    for (let i = 0; i < W * H; i++) { const v = f.veg[i], w = f.h[i] > 0.04; d[i * 4] = w ? 38 : 190 - 105 * v; d[i * 4 + 1] = w ? 104 : 172 - 52 * v; d[i * 4 + 2] = w ? 128 : 140 - 85 * v; d[i * 4 + 3] = 255; }
+  }
+  mc.putImageData(map.img, 0, 0);
+  const w = Math.min(W, canvas.width / cam.s), h = Math.min(H, canvas.height / cam.s);
+  mc.strokeStyle = '#fff'; mc.lineWidth = 4; mc.strokeRect(Math.max(2, cam.x - w / 2), Math.max(2, cam.y - h / 2), Math.min(w, W - 4), Math.min(h, H - 4));
+}
+function mapMove(e) { if (!e.buttons || !sim) return; const b = map.getBoundingClientRect(); cam.x = (e.clientX - b.x) / b.width * sim.W; cam.y = (e.clientY - b.y) / b.height * sim.H; clampCam(); }
+map.addEventListener('pointerdown', e => { try { map.setPointerCapture(e.pointerId); } catch { /* synthetic event */ } mapMove(e); });
+map.addEventListener('pointermove', mapMove);
 
 // ---------- touch ----------
 const pts = new Map(); let pinch = null, held = null, last = null, brush = null, stroke = null;
@@ -142,7 +166,8 @@ function up(e) {
 const clampR = (v, L) => Math.max(4, Math.min(L - 5, v));
 canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', up);
 canvas.addEventListener('wheel', e => { e.preventDefault(); if (!sim) return; const a = world(e.clientX, e.clientY); cam.s *= Math.exp(-e.deltaY * 0.002); clampCam(); const b = world(e.clientX, e.clientY); cam.x += a.x - b.x; cam.y += a.y - b.y; clampCam(); }, { passive: false });
-for (const k of ['gesturestart', 'touchmove']) document.addEventListener(k, e => { if (e.target === canvas) e.preventDefault(); }, { passive: false });
+for (const k of ['gesturestart', 'gesturechange']) document.addEventListener(k, e => e.preventDefault(), { passive: false });
+document.addEventListener('touchmove', e => { if (e.target === canvas || e.touches.length > 1) e.preventDefault(); }, { passive: false });
 
 // ---------- controls ----------
 function setTool(t) { tool = t; for (const b of document.querySelectorAll('[data-tool]')) b.setAttribute('aria-pressed', b.dataset.tool === t); }
@@ -217,6 +242,7 @@ function frame() {
   const f = view ? viewArr : sim, rocks = (view ? view.rocks : sim.rocks).filter(k => k.held || (f.z[(k.y | 0) * sim.W + (k.x | 0)] < k.base + 0.35 + k.r * 0.32));
   const n = view ? 0 : particles(running);
   R.draw({ z: f.z, h: f.h, veg: f.veg, mud: f.mud, u: f.u, v: f.v, W: sim.W, H: sim.H, slope: sim.p.slope }, cam, performance.now() / 1000, rocks, brush, seg, n);
+  drawMap(f);
 }
 setInterval(() => save(false), 10000);
 document.addEventListener('visibilitychange', () => {

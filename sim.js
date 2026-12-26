@@ -27,13 +27,15 @@ function noise(W, H, scale, rand) {
 export const SCENES = {
   plain: {
     W: 120, H: 216, slope: 0.013, dt: 0.2, cf: 0.025, Q: 2.6, inlet: 9, chan: 7, chanDepth: 0.42,
-    ks: 0.016, uc2: 0.22, kd: 3, repose: 0.55, advect: false, vegGrow: 1 / 9000, rocks: 0, rockR: 2.2, relief: 0.16, wander: 13, floodQ: 3.2,
+    ks: 0.016, uc2: 0.22, kd: 3, repose: 0.55, advect: false, vegGrow: 1 / 9000, rocks: 0, rockR: 2.2, relief: 0.16, wander: 13, floodQ: 3.2, seep: 0.0006, silt: 0.00004, spill: 0.12, drown: 0.09, pulse: 0.7, pulseLen: 16000, helix: 5, hold: 5,
   },
   rocks: {
     W: 112, H: 200, slope: 0.011, dt: 0.13, cf: 0.02, Q: 30, inlet: 34, chan: 38, chanDepth: 1.0,
-    ks: 0.006, uc2: 0.55, kd: 1.5, repose: 0.6, advect: true, vegGrow: 1 / 14000, rocks: 6, rockR: 6, relief: 0.14, wander: 7, floodQ: 2.2,
+    ks: 0.006, uc2: 0.55, kd: 1.5, repose: 0.6, advect: true, vegGrow: 1 / 14000, rocks: 6, rockR: 6, relief: 0.14, wander: 7, floodQ: 2.2, seep: 0.0006, silt: 0.00004, spill: 0.12, drown: 0.09, pulse: 0, pulseLen: 16000, helix: 0, hold: 9,
   },
 };
+
+const act0 = (qs, i, j) => qs[i] > 0 && qs[j] > 0;
 
 export class Sim {
   constructor(scene, seed = 1) {
@@ -65,6 +67,7 @@ export class Sim {
       }
     }
     this.mean = sum / this.N;
+    this.z0 = this.z.slice(0, W * 4); // the river enters over a bed of fixed height
     for (let k = 0; k < p.rocks; k++)
       this.addRock(this.cx + (r() - 0.5) * p.chan * 1.2, H * (0.2 + 0.65 * (k + r() * 0.6) / p.rocks), p.rockR * (0.6 + r() * 0.6));
   }
@@ -115,7 +118,8 @@ export class Sim {
   sculpt(x, y, r, amt) {
     this.brush(x, y, r, (i, w) => { this.z[i] = Math.max(0.5, Math.min(12, this.z[i] + amt * w)); if (amt < 0) this.veg[i] *= 1 - w * 0.8; else this.veg[i] *= 1 - w * 0.5; });
   }
-  plant(x, y, r) { this.brush(x, y, r, (i, w) => { if (this.h[i] < 0.08) this.veg[i] = Math.min(1, this.veg[i] + w * 0.25); }); }
+  // Wild growth stops at 1. Planting by hand reaches 2: thicket that grips banks about twice as hard.
+  plant(x, y, r) { this.brush(x, y, r, (i, w) => { if (this.h[i] < 0.08) this.veg[i] = Math.min(2, this.veg[i] + w * 0.3); }); }
   brush(x, y, r, f) {
     const { W, H } = this, R = Math.ceil(r);
     for (let j = Math.max(1, (y | 0) - R); j <= Math.min(H - 2, (y | 0) + R); j++)
@@ -202,8 +206,9 @@ export class Sim {
         u[i] = a; v[i] = b;
       } else { u[i] = 0; v[i] = 0; }
     }
-    // outlet row: water leaves, bed keeps the valley slope
-    for (let x = 0, i = (H - 1) * W; x < W; x++, i++) { h[i] = 0; z[i] = z[i - W] - p.slope; u[i] = u[i - W]; v[i] = v[i - W]; }
+    // Outlet row: water leaves. The floor is fixed, so the river cannot cut down forever.
+    const floor = 5 + p.slope - p.chanDepth;
+    for (let x = 0, i = (H - 1) * W; x < W; x++, i++) { h[i] = 0; z[i] = Math.max(floor, z[i - W] - p.slope); u[i] = u[i - W]; v[i] = v[i - W]; }
   }
 
   sediment() {
@@ -211,7 +216,7 @@ export class Sim {
     for (let y = 1; y < H - 1; y++) for (let x = 1, i = y * W + 1; x < W - 1; x++, i++) {
       let s = 0;
       if (h[i] > 0.02 && rock[i] <= z[i]) {
-        const e = (u[i] * u[i] + v[i] * v[i]) * (1 + 1.6 * near[i]) - p.uc2 * (1 + 7 * veg[i]);
+        const e = (u[i] * u[i] + v[i] * v[i]) * (1 + 1.6 * near[i]) - p.uc2 * (1 + p.hold * 0.8 * veg[i]);
         if (e > 0) { s = p.ks * e * Math.sqrt(e); if (s > 0.05) s = 0.05; }
       }
       qs[i] = s; const m = mud[i] + (s - mud[i]) * 0.04; mud[i] = m > 1e-7 ? m : 0;
@@ -219,7 +224,6 @@ export class Sim {
     for (let y = 1; y < H - 1; y++) for (let x = 1, i = y * W + 1; x < W - 1; x++, i++)
       if (qs[i] > 0) qs[i] = 0.4 * qs[i] + 0.15 * (qs[i - 1] + qs[i + 1] + qs[i - W] + qs[i + W]);
     dz.fill(0);
-    let out = 0;
     for (let y = 1; y < H; y++) for (let x = 1, i = y * W + 1; x < W - 1; x++, i++) {
       if (rock[i] > z[i]) continue;
       for (let dir = 0; dir < 2; dir++) {
@@ -228,32 +232,49 @@ export class Sim {
         const q = dir ? qy[i] : qx[i], up = q > 0 ? j : i;
         let f = 0;
         if (qs[up] > 0) { const sp = Math.sqrt(u[up] * u[up] + v[up] * v[up]) * h[up]; if (sp > 1e-4) { f = qs[up] * q / sp; if (f > qs[up]) f = qs[up]; else if (f < -qs[up]) f = -qs[up]; } }
+        // in a bend, flow near the bed drifts to the inside: outer banks erode, inner bars grow
+        if (p.helix && act0(qs, i, j)) {
+          const uu = 0.5 * (u[i] + u[j]), vv = 0.5 * (v[i] + v[j]), m2 = uu * uu + vv * vv;
+          if (m2 > 0.05 && x > 2 && x < W - 3 && y > 2 && y < H - 3) {
+            const k = i, ux = (u[k + 2] - u[k - 2]) * 0.25, uy = (u[k + 2 * W] - u[k - 2 * W]) * 0.25, vx = (v[k + 2] - v[k - 2]) * 0.25, vy = (v[k + 2 * W] - v[k - 2 * W]) * 0.25;
+            let c = (uu * (uu * vx + vv * vy) - vv * (uu * ux + vv * uy)) / (m2 * Math.sqrt(m2)); // curvature
+            c = Math.max(-0.12, Math.min(0.12, c)) * p.helix * 0.5 * (qs[i] + qs[j]) / Math.sqrt(m2);
+            f += dir ? c * uu : -c * vv;
+          }
+        }
         // slope + bank collapse: material slides toward the working channel
         const d = z[j] - z[i], act = qs[i] > qs[j] ? qs[i] : qs[j];
         if (act === 0 && d < p.repose && d > -p.repose) continue;
         const hi = d > 0 ? j : i;
         if (y < H - 1) {
-          f += p.kd * act * d / (1 + 9 * veg[hi]);
+          f += p.kd * act * d / (1 + p.hold * veg[hi]);
           if (d > p.repose) f += (d - p.repose) * 0.1 / dt; else if (d < -p.repose) f += (d + p.repose) * 0.1 / dt;
         }
         dz[i] += f; dz[j] -= f;
-        if (y === H - 1) out += f;
       }
     }
-    // Recirculate what leaves, and slowly correct toward the original amount of ground.
-    this.outSed += (out - this.outSed) * 0.002;
-    const n = p.inlet, x0 = this.cx - (n >> 1), add = Math.max(0, this.outSed) / (n * 3);
-    for (let r = 1; r <= 3; r++) for (let k = 0; k < n; k++) dz[r * W + x0 + k] += add;
     for (let i = W; i < W * (H - 1); i++) if (dz[i] !== 0) {
       const d = dz[i] * dt; z[i] += d;
       if (veg[i] > 0) { const loss = Math.abs(d) * 6; veg[i] = veg[i] > loss ? veg[i] - loss : 0; }
+    }
+    // Upstream supplies what the current carries off, holding the entry bed at a set level. That level
+    // rises and falls in slow gravel pulses: channels clog and split, then cut down and leave old arms dry.
+    const lift = p.pulse * (0.5 - 0.5 * Math.cos(this.step_ / p.pulseLen * 6.2832));
+    const n = p.inlet, x0 = this.cx - (n >> 1);
+    for (let r = 1; r <= 3; r++) for (let k = 0; k < n; k++) { const i = r * W + x0 + k; z[i] += (this.z0[i] + lift - z[i]) * 0.02; }
+    // Thin, slow spill soaks into the ground and drops silt, rebuilding banks.
+    if (p.seep || p.silt) for (let i = W * 4; i < W * (H - 1); i++) {
+      const d = h[i]; if (d <= 0 || d > p.spill) continue;
+      const sp = u[i] * u[i] + v[i] * v[i]; if (sp > 0.3) continue;
+      const k = 1 - d / p.spill;
+      h[i] = Math.max(0, d - p.seep * (0.3 + 0.7 * veg[i])); if (d > 0.01 && rock[i] <= z[i]) z[i] += p.silt * k;
     }
   }
 
   plants(n) {
     const { N, W, h, veg, rock, z, qs, p } = this, g = p.vegGrow * n;
     for (let i = W; i < N - W; i++) {
-      if (h[i] > 0.05) { veg[i] -= veg[i] * (h[i] > 0.2 ? 0.02 : 0.006); }
+      if (h[i] > p.drown) { veg[i] -= veg[i] * (h[i] > 0.2 ? 0.02 : 0.006); }
       else if (rock[i] <= z[i] && qs[i] === 0 && veg[i] < 1) {
         // spreads from neighbours, with a trickle of new seed
         const nb = Math.max(veg[i - 1], veg[i + 1], veg[i - W], veg[i + W]);
@@ -265,12 +286,12 @@ export class Sim {
   snapshot() {
     const { N } = this, z = new Uint16Array(N), h = new Uint8Array(N), veg = new Uint8Array(N);
     for (let i = 0; i < N; i++) {
-      z[i] = Math.max(0, Math.min(65535, this.z[i] * 5000)); h[i] = Math.min(255, this.h[i] * 100); veg[i] = this.veg[i] * 255;
+      z[i] = Math.max(0, Math.min(65535, this.z[i] * 5000)); h[i] = Math.min(255, this.h[i] * 100); veg[i] = this.veg[i] * 127;
     }
-    return { step: this.step_, z, h, veg, rocks: this.rocks.filter(k => !k.held).map(k => ({ ...k })) };
+    return { vq: 127, step: this.step_, z, h, veg, rocks: this.rocks.filter(k => !k.held).map(k => ({ ...k })) };
   }
   restore(s) {
-    for (let i = 0; i < this.N; i++) { this.z[i] = s.z[i] / 5000; this.h[i] = s.h[i] / 100; this.veg[i] = s.veg[i] / 255; }
+    for (let i = 0; i < this.N; i++) { this.z[i] = s.z[i] / 5000; this.h[i] = s.h[i] / 100; this.veg[i] = s.veg[i] / (s.vq || 255); }
     this.qx.fill(0); this.qy.fill(0); this.u.fill(0); this.v.fill(0); this.mud.fill(0); this.qs.fill(0);
     this.rocks = s.rocks.map(k => ({ ...k })); this.step_ = s.step; this.flood = 0; this.stampRocks();
   }

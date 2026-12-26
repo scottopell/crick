@@ -33,6 +33,15 @@ input[type=range]{flex:1;width:100%;min-width:0;height:32px;margin:0;accent-colo
 .away #dock,.away #top,.away #comparebox{display:none}
 #bar{position:fixed;left:0;right:0;bottom:0;height:5px;background:#e9e3d2;transform:scaleX(0);transform-origin:left;display:none}
 .away #bar{display:block}
+#zoom{position:fixed;left:8px;bottom:calc(env(safe-area-inset-bottom) + 122px);display:grid}
+#zoom button{width:44px;padding:0;font-size:22px}
+#zoom button:disabled{opacity:.35}
+#mapbox{position:fixed;left:8px;top:calc(env(safe-area-inset-top) + 62px);padding:6px;display:none;text-align:center;z-index:2}
+#map{display:block;width:72px;border-radius:8px;touch-action:none}
+#full{padding:0 4px;font-size:14px;width:72px}
+.zoomed #mapbox{display:block}
+.zoomed #note{left:auto;right:8px;transform:none;max-width:calc(100vw - 112px)}
+.away #zoom,.away #mapbox{display:none}
 </style>
 </head>
 <body>
@@ -47,6 +56,8 @@ input[type=range]{flex:1;width:100%;min-width:0;height:32px;margin:0;accent-colo
   <label>Water <input id="flow" type="range" min="0.4" max="1.8" step="0.05" value="1"></label>
   <button id="fresh">New land</button>
 </div>
+<div id="mapbox" class="pane"><canvas id="map" aria-label="Map of the whole land. Drag to move the view."></canvas><button id="full">Full view</button></div>
+<div id="zoom" class="pane"><button id="zin" aria-label="Zoom in">+</button><button id="zout" aria-label="Zoom out">&minus;</button></div>
 <div id="note" class="pane" role="status"></div>
 <div id="comparebox" class="pane"><button id="compare">Before</button></div>
 <div id="dock" class="pane">
@@ -55,6 +66,6 @@ input[type=range]{flex:1;width:100%;min-width:0;height:32px;margin:0;accent-colo
   <div class="row" id="past"><button id="fork">Restart from here</button><button id="now" aria-pressed="true">Now</button></div>
 </div>
 <div id="bar"></div>
-<script type="module" src="main.js?v=2"></script>
+<script type="module" src="main.js?v=3"></script>
 </body>
 </html>

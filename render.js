@@ -29,7 +29,8 @@ void main(){
   float sh=0.; for(int k=1;k<5;k++){ float d=float(k)*.9; sh=max(sh,sA(w+vec2(-.68,-.73)*d).x-a.x-d*.13); }
   lit*=1.-.55*smoothstep(0.,.25,sh);
   vec3 gravel=mix(vec3(.60,.52,.41),vec3(.80,.73,.61),grain); gravel=mix(gravel,vec3(.50,.47,.43),step(.8,peb)*.5);
-  vec3 grass=mix(vec3(.20,.32,.13),vec3(.45,.54,.22),fb(w*.9+11.)); grass=mix(grass,vec3(.13,.25,.11),smoothstep(.55,.8,fb(w*1.7+4.))*a.z);
+  vec3 grass=mix(vec3(.20,.32,.13),vec3(.45,.54,.22),fb(w*.9+11.)); grass=mix(grass,vec3(.13,.25,.11),smoothstep(.55,.8,fb(w*1.7+4.))*min(a.z,1.));
+  grass=mix(grass,mix(vec3(.07,.17,.09),vec3(.20,.33,.15),smoothstep(.35,.7,fb(w*1.1+23.))),smoothstep(1.05,1.6,a.z)*.85);
   vec3 sprout=mix(gravel,vec3(.50,.55,.27),.6);
   vec3 c=mix(gravel,mix(sprout,grass,smoothstep(.3,1.,veg)),veg);
   // damp margin

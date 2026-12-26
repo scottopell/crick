@@ -176,6 +176,9 @@ export class Sim {
     const per = this.discharge() * dt / p.inlet, x0 = this.cx - (p.inlet >> 1);
     for (let k = 0; k < p.inlet; k++) h[W + x0 + k] += per;
     const adv = p.advect, { b, e } = this;
+    // Waves in deep water outrun the time step and make pools flash between full and empty.
+    // Past this depth, pressure stops growing: deep pools slosh a little slower and stay calm.
+    const hp = 0.35 / (G * dt * dt);
     for (let i = 0; i < N; i++) { const t = rock[i] > z[i] ? rock[i] : z[i]; b[i] = t; e[i] = t + h[i]; }
     for (let y = 1; y < H; y++) for (let x = 1, i = y * W + 1; x < W; x++, i++) {
       const bi = b[i], ei = e[i], wet = h[i] > DRY;
@@ -185,7 +188,7 @@ export class Sim {
         const hf = wet || h[j] > DRY ? (ei > ej ? ei : ej) - (bi > bj ? bi : bj) : 0;
         if (hf > DRY) {
           const q = qx[i], t = 0.25 * (qy[i] + qy[j] + (y < H - 1 ? qy[i + W] + qy[j + W] : 0));
-          let a = 0.9 * q + 0.05 * (qx[i - 1] + (x < W - 1 ? qx[i + 1] : 0)) - G * hf * dt * (ei - ej);
+          let a = 0.9 * q + 0.05 * (qx[i - 1] + (x < W - 1 ? qx[i + 1] : 0)) - G * (hf < hp ? hf : hp) * dt * (ei - ej);
           if (adv) {
             const uf = 0.5 * (u[i] + u[j]), vf = 0.5 * (v[i] + v[j]);
             const ux = uf > 0 ? u[j] - u[x > 1 ? j - 1 : j] : u[x < W - 1 ? i + 1 : i] - u[i];
@@ -201,7 +204,7 @@ export class Sim {
         const hf = wet || h[j] > DRY ? (ei > ej ? ei : ej) - (bi > bj ? bi : bj) : 0;
         if (hf > DRY) {
           const q = qy[i], t = 0.25 * (qx[i] + qx[j] + qx[i + 1] + qx[j + 1]);
-          let a = 0.9 * q + 0.05 * (qy[j] + (y < H - 1 ? qy[i + W] : q)) - G * hf * dt * (ei - ej);
+          let a = 0.9 * q + 0.05 * (qy[j] + (y < H - 1 ? qy[i + W] : q)) - G * (hf < hp ? hf : hp) * dt * (ei - ej);
           if (adv) {
             const vf = 0.5 * (v[i] + v[j]), uf = 0.5 * (u[i] + u[j]);
             const vy = vf > 0 ? v[j] - v[y > 1 ? j - W : j] : v[y < H - 1 ? i + W : i] - v[i];

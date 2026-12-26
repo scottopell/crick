@@ -1,6 +1,7 @@
 // Miniature river: local-inertial shallow water + erodible bed + plants.
 // Units are arbitrary "cells". Runs in browsers and in Node (no DOM use).
-import { climate } from './climate.js?v=7';
+import { climate } from './climate.js?v=8';
+import { Life, TICK } from './life.js?v=8';
 const G = 9.8, DRY = 0.004;
 
 export function rng(seed) {
@@ -45,8 +46,8 @@ export class Sim {
     this.W = W; this.H = H; this.N = N;
     for (const k of ['z', 'h', 'qx', 'qy', 'u', 'v', 'qs', 'veg', 'rock', 'near', 'dz', 'lim', 'nqx', 'nqy', 'mud', 'b', 'e', 'reed', 'tree', 'moist', 'cv'])
       this[k] = new Float32Array(N);
-    this.rocks = []; this.step_ = 0; this.flow = 1; this.flood = 0; this.exported = 0; this.gravel = 0.3; this.now = climate(seed, 0);
-    this.rand = rng(seed); this.generate();
+    this.rocks = []; this.step_ = 0; this.flow = 1; this.flood = 0; this.exported = 0; this.soak = 1; this.gravel = 0.3; this.now = climate(seed, 0);
+    this.rand = rng(seed); this.life = new Life(this); this.generate();
   }
 
   generate() {
@@ -75,6 +76,7 @@ export class Sim {
       this.addRock(this.cx + (r() - 0.5) * p.chan * 1.2, H * (0.2 + 0.65 * (k + r() * 0.6) / p.rocks), p.rockR * (0.6 + r() * 0.6));
   }
 
+  at(x, y) { return Math.max(1, Math.min(this.H - 2, Math.round(y))) * this.W + Math.max(1, Math.min(this.W - 2, Math.round(x))); }
   bedAt(x, y) {
     const { W, H } = this;
     x = Math.max(0, Math.min(W - 1, x | 0)); y = Math.max(0, Math.min(H - 1, y | 0));
@@ -103,6 +105,7 @@ export class Sim {
           else if (d < k.r + 2.5) near[i] = Math.max(near[i], 1 - (d - k.r) / 2.5);
         }
     }
+    this.life.stamp(rock); // beaver dams block water just as rocks do
   }
   // A rock sinks as the bed around it is scoured away.
   settleRocks() {
@@ -119,6 +122,7 @@ export class Sim {
 
   // amt > 0 raises ground, < 0 digs. Brush is smooth.
   sculpt(x, y, r, amt) {
+    if (amt < 0) this.life.hit(x, y, r);
     this.brush(x, y, r, (i, w) => { this.z[i] = Math.max(0.5, Math.min(12, this.z[i] + amt * w)); if (amt < 0) this.veg[i] *= 1 - w * 0.8; else this.veg[i] *= 1 - w * 0.5; this.tree[i] *= 1 - w * 0.6; this.reed[i] *= 1 - w * 0.8; });
   }
   // A cut that starts under water keeps that bed level: it never climbs over a bank on its way out.
@@ -182,6 +186,7 @@ export class Sim {
     this.step_++;
     if (this.flood > 0) this.flood--;
     if (this.step_ % 20 === 0) { this.plants(20); this.settleRocks(); }
+    if (this.step_ % TICK === 0 && !this.wild) this.life.tick();
   }
 
   water() {
@@ -312,14 +317,18 @@ export class Sim {
     const n = p.inlet, x0 = this.cx - (n >> 1);
     for (let r = 1; r <= 3; r++) for (let k = 0; k < n; k++) { const i = r * W + x0 + k; z[i] += (this.z0[i] + lift - z[i]) * 0.02; }
     // Thin, slow spill soaks into the ground and drops silt, rebuilding banks.
+    // Soaked ground fills up: all of it together takes at most a third of the normal river, or the river would never
+    // reach the sea. Most of a flood's extra water can still sink in as it spreads.
+    const take = p.seep * this.soak; let took = 0; const q = this.discharge() / p.Q;
     if (p.seep || p.silt) for (let i = W * 4; i < W * (H - 1); i++) {
       const d = h[i]; if (d <= 0) continue;
       if (reed[i] > 0.1 && d > 0.015 && d < 0.4) z[i] += p.trap * reed[i];
       if (d > p.spill) continue;
       const sp = u[i] * u[i] + v[i] * v[i]; if (sp > 0.3) continue;
       const k = 1 - d / p.spill;
-      h[i] = Math.max(0, d - p.seep * (0.3 + 0.7 * veg[i])); if (d > 0.01 && rock[i] <= z[i]) z[i] += p.silt * k;
+      const t = Math.min(d, take * (0.3 + 0.7 * veg[i])); h[i] = d - t; took += t; if (d > 0.01 && rock[i] <= z[i]) z[i] += p.silt * k;
     }
+    if (took > 0) this.soak = Math.min(1, this.soak * p.Q * dt * (0.33 * Math.min(1, q) + 0.7 * Math.max(0, q - 1)) / took);
   }
 
   // Three kinds of growth. Moisture spreads a short way out from water and decides who lives where.
@@ -359,7 +368,7 @@ export class Sim {
     for (let i = 0; i < N; i++) {
       z[i] = Math.max(0, Math.min(65535, this.z[i] * 5000)); h[i] = Math.min(255, this.h[i] * 100); veg[i] = this.veg[i] * 127; reed[i] = this.reed[i] * 255; tree[i] = this.tree[i] * 255;
     }
-    return { gravel: this.gravel, ends: 1, vq: 127, step: this.step_, z, h, veg, reed, tree, rocks: this.rocks.filter(k => !k.held).map(k => ({ ...k })) };
+    return { life: this.life.pack(), gravel: this.gravel, ends: 1, vq: 127, step: this.step_, z, h, veg, reed, tree, rocks: this.rocks.filter(k => !k.held).map(k => ({ ...k })) };
   }
   restore(s) {
     for (let i = 0; i < this.N; i++) { this.z[i] = s.z[i] / 5000; this.h[i] = s.h[i] / 100; 
@@ -368,6 +377,6 @@ export class Sim {
       this.tree[i] = s.tree ? s.tree[i] / 255 : Math.max(0, g - 1) * 0.6; this.reed[i] = s.reed ? s.reed[i] / 255 : 0;
      }
     this.qx.fill(0); this.qy.fill(0); this.u.fill(0); this.v.fill(0); this.mud.fill(0); this.qs.fill(0);
-    this.rocks = s.rocks.map(k => ({ ...k })); this.step_ = s.step; this.flood = 0; this.gravel = s.gravel ?? 0.3; this.now = climate(this.seed, s.step); this.stampRocks();
+    this.rocks = s.rocks.map(k => ({ ...k })); this.step_ = s.step; this.flood = 0; this.gravel = s.gravel ?? 0.3; this.now = climate(this.seed, s.step); this.life.restore(s.life); this.stampRocks();
   }
 }

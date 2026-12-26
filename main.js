@@ -1,10 +1,12 @@
-import { Sim, SCENES } from './sim.js?v=7';
-import { Renderer } from './render.js?v=7';
-import { World, X0, Y0, GW, GH, CELL } from './world.js?v=7';
-import { climate, YEAR } from './climate.js?v=7';
+import { Sim, SCENES } from './sim.js?v=8';
+import { Renderer } from './render.js?v=8';
+import { World, X0, Y0, GW, GH, CELL } from './world.js?v=8';
+import { climate, YEAR } from './climate.js?v=8';
+import { Fauna } from './fauna.js?v=8';
+import { report } from './life.js?v=8';
 const $ = q => document.querySelector(q), canvas = $('#c');
 const KEEP = 160, EVERY = 250, PER_HOUR = 800, MAX_AWAY = 14000;
-let world = null, fly = null, quality = 1;
+let world = null, fly = null, quality = 1, fauna, heard = [];
 let R, sim, scene, tool = 'dig', speed = 1, hist = [], view = null, viewArr, away = null, before = null, noticeT = 0;
 const cam = { x: 0, y: 0, s: 1 };
 const say = (t, ms = 4000) => { $('#note').textContent = t; $('#note').classList.toggle('on', !!t); clearTimeout(noticeT); if (t && ms) noticeT = setTimeout(() => say(''), ms); };
@@ -24,7 +26,7 @@ function save(full) {
 // ---------- world ----------
 async function open(name, fresh) {
   const mine = opening = {};
-  scene = name; sim = null; world = null; fly = null; view = null; away = null; before = null; hist = []; held = null;
+  scene = name; sim = null; world = null; fly = null; view = null; away = null; before = null; hist = []; held = null; heard = []; fauna.clear();
   history.replaceState(null, '', '#' + name);
   document.body.dataset.scene = name;
   for (const b of document.querySelectorAll('[data-scene-btn]')) b.setAttribute('aria-pressed', b.dataset.sceneBtn === name);
@@ -33,7 +35,7 @@ async function open(name, fresh) {
   const n = new Sim(name, s ? s.seed : (Math.random() * 1e9) | 0);
   if (s) { n.cx = s.cx; n.mean = s.mean; n.restore(s.snap); if (!s.snap.ends) { n.level(); for (let k = 0; k < 900; k++) n.step(); } n.flow = s.flow; hist = (hs || []).filter(k => k.step <= n.step_); }
   if (!s) for (let k = 0; k < 1100; k++) n.step();
-  sim = n; world = name === 'plain' ? new World(n) : null; if (world && s) world.restore(s.snap.w);
+  sim = n; world = name === 'plain' ? new World(n) : null; if (world && s) world.restore(s.snap.w); n.life.news = [];
   if (!hist.length) hist.push(snap());
   $('#flow').value = sim.flow; fit(); seedParticles(); setTool(name === 'rocks' ? 'rock' : 'dig'); setSpeed(1); timeline();
   if (s) returned(s.t);
@@ -46,9 +48,14 @@ function returned(t) {
 }
 function leave(steps, label) {
   if (!sim || away) return;
-  drop(); showNow(); before = snap(); record(before);
+  drop(); showNow(); sim.life.news = []; before = snap(); record(before);
   away = { from: sim.step_, to: sim.step_ + Math.round(steps), label };
   document.body.classList.add('away'); say(label === 'a year' ? 'A year goes by.' : `Away ${label}. The water kept working.`, 0);
+}
+// What happened while nobody was looking: the last few things worth telling.
+function home() {
+  const n = [...new Set(sim.life.news)].slice(-3); sim.life.news = [];
+  say((n.length ? n.join(' ') : 'A quiet time.') + ' Hold "Before" to see how you left it.', 11000);
 }
 function record(s) {
   if (hist.length && hist[hist.length - 1].step >= s.step) hist.pop();
@@ -58,7 +65,7 @@ function record(s) {
 }
 function advance() {
   sim.step();
-  if (world && sim.step_ % 25 === 0) world.tick();
+  if (world && sim.step_ % 25 === 0) { world.tick(); if (sim.step_ % 500 === 0) sim.life.delta = world.landArea() / world.land0; }
   if (sim.step_ % EVERY === 0) record(snap());
 }
 
@@ -66,13 +73,13 @@ function advance() {
 const range = $('#time');
 function timeline() { range.max = Math.max(1, hist.length); if (!view) range.value = range.max; }
 function show(s) {
-  const N = sim.N; view = s;
+  const N = sim.N; view = s; restT = 0; bookT = 0;
   viewArr ??= {}; if (!viewArr.z || viewArr.z.length !== N) for (const k of ['z', 'h', 'veg', 'reed', 'tree', 'mud', 'u', 'v']) viewArr[k] = new Float32Array(N);
   for (let i = 0; i < N; i++) { viewArr.z[i] = s.z[i] / 5000; viewArr.h[i] = s.h[i] / 100; viewArr.veg[i] = Math.min(1, s.veg[i] / (s.vq || 255)); viewArr.reed[i] = s.reed ? s.reed[i] / 255 : 0; viewArr.tree[i] = s.tree ? s.tree[i] / 255 : 0; }
   if (world) { if (s.w) world.paint(s.w); world.join(true, viewArr.h); }
   document.body.classList.add('past');
 }
-function showNow() { if (view && world) { view = null; world.refresh(); } view = null; document.body.classList.remove('past'); timeline(); }
+function showNow() { restT = 0; if (view && world) { view = null; world.refresh(); } view = null; document.body.classList.remove('past'); timeline(); }
 range.addEventListener('input', () => { if (!sim) return; const i = +range.value; if (i >= hist.length) showNow(); else show(hist[i]); });
 $('#now').onclick = showNow;
 $('#fork').onclick = () => { const s = view; if (!s) return; hist = hist.filter(k => k.step <= s.step); sim.restore(s); if (world) world.restore(s.w); before = null; document.body.classList.remove('compare'); showNow(); say('Time restarts from here.'); save(true); };
@@ -249,6 +256,28 @@ function particles(move) {
   return n / 3;
 }
 
+// ---------- wildlife ----------
+let bookT = 0; const book = $('#book');
+$('#lifebtn').onclick = () => { closeMenu(); book.hidden = !book.hidden; bookT = 0; $('#lifebtn').setAttribute('aria-pressed', !book.hidden); document.body.classList.toggle('book', !book.hidden); };
+$('#bookx').onclick = () => $('#lifebtn').click();
+const el = (tag, text) => { const e = document.createElement(tag); e.textContent = text; return e; };
+function wildlife(s) {
+  const t = performance.now();
+  if (!away && !view && sim.life.news.length && !$('#note').classList.contains('on')) say(sim.life.news.shift(), 4500);
+  if (book.hidden || t - bookT < 600) return; bookT = t;
+  $('#kinds').replaceChildren(...report(s, scene === 'plain').map(([k, n, why]) => { const d = el('div', ''); d.append(el('b', k), el('i', n), el('span', why)); if (n === 'None') d.className = 'none'; return d; }));
+  const log = (s?.log || []).slice(-6).reverse();
+  $('#log').replaceChildren(...(log.length ? log.map(e => { const c = climate(sim.seed, e.s), d = el('div', ''); d.append(el('span', `${SEASONS[c.season]}, year ${c.year + 1}`), el('p', e.t)); return d; }) : [el('p', 'Nothing has arrived yet.')]));
+}
+// Dry delta ground where geese can settle.
+let restT = 0, rest = [];
+function restSpots() {
+  const t = performance.now(); if (rest.length && t - restT < 3000) return rest; restT = t; rest = [];
+  const { base } = world, z = view?.w ? view.w.z : null, y0 = Math.round((366 - Y0) / CELL);
+  for (let k = 0; k < world.dz.length; k += 7) { const v = z ? z[k] / 28 - 7 : world.dz[k]; if (v > -0.98 && base[y0 * GW + k] < -1) rest.push([X0 + (k % GW + 0.5) * CELL, 366 + ((k / GW | 0) + 0.5) * CELL]); }
+  return rest;
+}
+
 // ---------- season, readouts ----------
 const SEASONS = ['Spring', 'Summer', 'Autumn', 'Winter']; let labelT = 0, joinT = 0, qOut = 1;
 function readouts(sky, q) {
@@ -265,7 +294,7 @@ let prev = 0, slow = 0;
 function pace(t) { const d = t - prev; prev = t; if (away || d > 200) return; slow = slow * 0.97 + (d > 25 ? 0.03 : 0); if (slow > 0.6 && quality > 0.55) { quality *= 0.8; slow = 0; fit(true); } }
 
 // ---------- frame ----------
-let wake = Date.now();
+let last0 = 0;
 function frame() {
   requestAnimationFrame(frame);
   if (!sim) return;
@@ -279,7 +308,7 @@ function frame() {
   if (away) {
     while (sim.step_ < away.to && performance.now() - t0 < 22) advance();
     const f = (sim.step_ - away.from) / (away.to - away.from); $('#bar').style.transform = `scaleX(${Math.min(1, f)})`;
-    if (sim.step_ >= away.to) { away = null; document.body.classList.remove('away'); document.body.classList.add('compare'); record(snap()); save(true); say('Hold "Before" to see how you left it. Slide time to see how it happened.', 9000); }
+    if (sim.step_ >= away.to) { away = null; document.body.classList.remove('away'); document.body.classList.add('compare'); record(snap()); save(true); home(); }
   } else if (running) {
     const lim = speed === 1 ? 3 : 60, ms = speed === 1 ? 9 : 11;
     for (let k = 0; k < lim && performance.now() - t0 < ms; k++) advance();
@@ -294,7 +323,10 @@ function frame() {
   const called = !view && sim.flood > 0 ? Math.min(1, sim.flood / 400) : 0;
   R.draw({ z: f.z, h: f.h, veg: f.veg, mud: f.mud, reed: f.reed, tree: f.tree, crown: scene === 'rocks' ? 7 : 3, u: f.u, v: f.v, W: sim.W, H: sim.H, slope: sim.p.slope,
     world: !!world, sky, rain: Math.max(sky.rain, called), q: [q, q, qOut] }, cam, performance.now() / 1000, rocks, brush, seg, outside() ? 0 : n);
-  readouts(sky, q);
+  const wild = view ? view.life : sim.life.s, far = !!outside();
+  if (away) fauna.draw({ s: null }, 0, 0);
+  else fauna.draw({ s: wild, f, W: sim.W, H: sim.H, cam, k: cam.s * innerWidth / canvas.width, sky, step: view ? view.step : sim.step_, touch: brush, world: far, moving: !!view || speed > 0, big: scene === 'rocks', rest: far ? restSpots() : null }, t0 / 1000, (t0 - last0) / 1000);
+  last0 = t0; wildlife(wild); readouts(sky, q);
   drawMap(f);
 }
 setInterval(() => save(false), 10000);
@@ -303,6 +335,6 @@ document.addEventListener('visibilitychange', () => {
 });
 addEventListener('pagehide', () => save(true));
 
-try { R = new Renderer(canvas); open(location.hash === '#rocks' ? 'rocks' : 'plain'); frame(); }
+try { R = new Renderer(canvas); fauna = new Fauna($('#fauna')); open(location.hash === '#rocks' ? 'rocks' : 'plain'); frame(); }
 catch (e) { say(e.message, 0); }
-window.__crick = { get sim() { return sim; }, get hist() { return hist; }, get away() { return away; }, get view() { return view; }, get wide() { return world; }, cam, world: toLand, leave };
+window.__crick = { get sim() { return sim; }, get hist() { return hist; }, get away() { return away; }, get view() { return view; }, get wide() { return world; }, cam, world: toLand, leave, get fauna() { return fauna; } };

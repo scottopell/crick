@@ -14,6 +14,16 @@ spring rise, summer runs low, storms break mostly in late summer and autumn, and
 years differ. It is a pure function of land seed and step (`climate.js`), so the
 timeline always agrees with itself. The Water slider scales it.
 
+Animals (`life.js` decides, `fauna.js` draws): never placed, they arrive when the land
+suits them and leave when it stops, so they double as a health meter.
+- Fish need deep, shaded, clear water joined to both ends of the valley. Herons follow fish.
+- Beavers fell trees and dam narrow wooded reaches; storms, neglect or your digging break dams.
+- Deer graze the banks; many deer bring wolves, which keep them moving and off the water's edge.
+- Geese winter on the delta: more land, more geese.
+All of it is plain data inside each snapshot, so looking back or restarting includes the animals.
+
+Soaking ground takes at most about a third of the normal river, so the river always reaches the sea.
+
 World (`world.js`, plain only, read-only): mountains feed the valley water and
 gravel; whatever the valley loses, plus fine mud that reeds can catch, builds the
 delta. Influence runs downstream only. Delta growth is exaggerated about 3x.

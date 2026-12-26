@@ -1,4 +1,4 @@
-import { X0, Y0, GW, GH, CELL } from './world.js?v=8';
+import { X0, Y0, GW, GH, CELL } from './world.js?v=9';
 const VS = `#version 300 es
 in vec2 p; out vec2 s; void main(){ s=p; gl_Position=vec4(p,0.,1.); }`;
 const FS = `#version 300 es
@@ -11,7 +11,7 @@ float ns(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f);
   return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y); }
 float fb(vec2 p){ return ns(p)*.5+ns(p*2.1+7.)*.3+ns(p*4.3+3.)*.2; }
 // How far inside the editable slice a point is: 1 inside, 0 out in the wider world.
-float inside(vec2 w){ vec2 m=min(w-vec2(2.,3.),G-vec2(3.,4.)-w); return hasW>.5?smoothstep(0.,4.,min(m.x,m.y)):1.; }
+float inside(vec2 w){ vec2 m=min(w-vec2(2.,3.),G-vec2(3.,4.)-w); return hasW>.5?smoothstep(0.,2.5,min(m.x,m.y)):1.; }
 vec4 world(vec2 w){ vec4 c=texture(C,(w-WR.xy)/WR.zw); float q=w.y<0.?mix(Qs.y,Qs.x,clamp(-w.y/300.,0.,1.)):Qs.z;
   float hw=clamp((-c.y+(q-1.)*1.1)*.2,0.,.62); if(w.y>330.) hw=max(hw*step(-1.05,c.x),-1.-c.x); return vec4(c.x,hw,c.z,.004*q); }
 vec4 sA(vec2 w){ float k=inside(w); if(k>=1.) return texture(A,(w+.5)/G); vec4 o=world(w); return k<=0.?o:mix(o,texture(A,(w+.5)/G),k); }
@@ -96,7 +96,7 @@ void main(){
   // storm over the mountains
   if(rain>.01&&hasW>.5){ float cl=fb(w*.018+vec2(T*.02,0.))+.35*fb(w*.06-vec2(T*.03,0.)); float k=rain*smoothstep(-20.,-130.,w.y)*smoothstep(.45,.85,cl);
     c=mix(c,mix(vec3(.30,.33,.37),vec3(.62,.65,.68),smoothstep(.6,1.1,cl)),k*.82); }
-  if(hasW>.5&&far>0.){ vec2 q=abs(w-G*.5)-G*.5; float d=abs(max(q.x,q.y)); c=mix(c,vec3(1.,.97,.86),far*.8*(1.-smoothstep(1./scale,2.4/scale,d))); }
+  if(hasW>.5){ vec2 q=abs(w-G*.5)-G*.5; float d=abs(max(q.x,q.y)); c=mix(c,vec3(1.,.97,.86),mix(.42,.8,far)*(1.-smoothstep(1./scale,2.4/scale,d))); }
   if(brush.z>0.){ float d=abs(length(w-brush.xy)-brush.z); c=mix(c,vec3(1.),.6*(1.-smoothstep(0.,1.6/scale*brush.w,d))); }
   vec2 m=min(w,G-w); if(hasW<.5) c*=.75+.25*smoothstep(0.,6.,min(m.x,m.y));
   o=vec4(c,1.);

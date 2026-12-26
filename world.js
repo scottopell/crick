@@ -1,5 +1,5 @@
 // The read-only land around the editable slice: mountains above, river mouth and sea below.
-import { rng } from './sim.js?v=8';
+import { rng } from './sim.js?v=9';
 export const X0 = -220, Y0 = -364, GW = 280, GH = 440, CELL = 2, SEA = -1;
 const DY = 366, D0 = (DY - Y0) / CELL, DH = GH - D0; // delta rows
 const J0 = (212 - Y0) / CELL, J1 = (300 - Y0) / CELL; // rows where valley channels gather into one

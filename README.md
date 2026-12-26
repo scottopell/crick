@@ -14,6 +14,9 @@ spring rise, summer runs low, storms break mostly in late summer and autumn, and
 years differ. It is a pure function of land seed and step (`climate.js`), so the
 timeline always agrees with itself. The Water slider scales it.
 
+Looking: the Look tool pans on drag and inspects on tap (`inspect.js` words it). Any tool pans when
+the drag starts outside the patch. Edits can be undone for 15 seconds; undoing also winds time back to the edit.
+
 Animals (`life.js` decides, `fauna.js` draws): never placed, they arrive when the land
 suits them and leave when it stops, so they double as a health meter.
 - Fish need deep, shaded, clear water joined to both ends of the valley. Herons follow fish.

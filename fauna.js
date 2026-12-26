@@ -16,7 +16,17 @@ export class Fauna {
     if (o.world) { this.geese(); this.migrate(); return; }
     if (!this.spots || t - this.spotT > 1.5) this.look();
     this.tracks(); this.dams(); this.swim(); this.salmon(); this.beaver(); this.graze(); this.hunt(); this.g.globalAlpha = 1; this.wade(); if (!o.big) this.migrate();
+    if (o.sel) this.mark(o.sel.x, o.sel.y, o.sel.r);
   }
+  groups() { return { fish: [...this.fish, ...this.run], heron: this.herons, beaver: this.beavers, deer: this.deer, wolf: this.wolves }; }
+  has(q) { return Object.values(this.groups()).some(l => l.includes(q)); }
+  // nearest animal within r cells; big ones win ties with fish
+  find(x, y, r, only) {
+    let best = null, bd = r;
+    for (const [kind, l] of Object.entries(this.groups())) { if (only && kind !== only) continue; for (const q of l) { const d = Math.hypot(q.x - x, q.y - y) + (kind === 'fish' && !only ? r * 0.25 : 0); if (d < bd) { bd = d; best = { kind, q }; } } }
+    return best;
+  }
+  mark(x, y, r) { const { g } = this; if (!this.pen(x, y, 0, 1, 1)) return; const u = Math.max(1, this.o.k); g.lineWidth = 1.6 / u; g.strokeStyle = 'rgba(255,255,255,.95)'; g.beginPath(); g.arc(0, 0, Math.max(r, 11 / u), 0, TAU); g.stroke(); g.lineWidth = 1 / u; g.strokeStyle = 'rgba(0,0,0,.45)'; g.beginPath(); g.arc(0, 0, Math.max(r, 11 / u) + 1.3 / u, 0, TAU); g.stroke(); }
   // place the pen at a land position; size in cells, never smaller than `min` css px
   pen(x, y, a, size, min) {
     const { o, d } = this, X = (x - o.cam.x) * o.k + this.w / 2, Y = (y - o.cam.y) * o.k + this.h / 2, s = Math.max(size * o.k, min) * d;

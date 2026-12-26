@@ -1,15 +1,18 @@
-import { Sim, SCENES } from './sim.js?v=8';
-import { Renderer } from './render.js?v=8';
-import { World, X0, Y0, GW, GH, CELL } from './world.js?v=8';
-import { climate, YEAR } from './climate.js?v=8';
-import { Fauna } from './fauna.js?v=8';
-import { report } from './life.js?v=8';
+import { Sim, SCENES } from './sim.js?v=9';
+import { Renderer } from './render.js?v=9';
+import { World, X0, Y0, GW, GH, CELL } from './world.js?v=9';
+import { climate, YEAR } from './climate.js?v=9';
+import { Fauna } from './fauna.js?v=9';
+import { report } from './life.js?v=9';
+import { ground } from './inspect.js?v=9';
 const $ = q => document.querySelector(q), canvas = $('#c');
 const KEEP = 160, EVERY = 250, PER_HOUR = 800, MAX_AWAY = 14000;
-let world = null, fly = null, quality = 1, fauna, heard = [];
+let world = null, fly = null, quality = 1, fauna, sel = null, seek = null, undo = [], pan = null, glide = null;
 let R, sim, scene, tool = 'dig', speed = 1, hist = [], view = null, viewArr, away = null, before = null, noticeT = 0;
 const cam = { x: 0, y: 0, s: 1 };
 const say = (t, ms = 4000) => { $('#note').textContent = t; $('#note').classList.toggle('on', !!t); clearTimeout(noticeT); if (t && ms) noticeT = setTimeout(() => say(''), ms); };
+
+const told = new Set(), once = (k, t) => { if (!told.has(k)) { told.add(k); say(t); } }; // each hint once per visit
 
 // ---------- storage ----------
 const db = new Promise(res => { try { const r = indexedDB.open('crick-lab', 1); r.onupgradeneeded = () => r.result.createObjectStore('s'); r.onsuccess = () => res(r.result); r.onerror = () => res(null); } catch { res(null); } });
@@ -26,7 +29,7 @@ function save(full) {
 // ---------- world ----------
 async function open(name, fresh) {
   const mine = opening = {};
-  scene = name; sim = null; world = null; fly = null; view = null; away = null; before = null; hist = []; held = null; heard = []; fauna.clear();
+  scene = name; sim = null; world = null; fly = null; view = null; away = null; before = null; hist = []; held = null; fauna.clear(); choose(null); undo = []; pan = glide = seek = null;
   history.replaceState(null, '', '#' + name);
   document.body.dataset.scene = name;
   for (const b of document.querySelectorAll('[data-scene-btn]')) b.setAttribute('aria-pressed', b.dataset.sceneBtn === name);
@@ -37,7 +40,7 @@ async function open(name, fresh) {
   if (!s) for (let k = 0; k < 1100; k++) n.step();
   sim = n; world = name === 'plain' ? new World(n) : null; if (world && s) world.restore(s.snap.w); n.life.news = [];
   if (!hist.length) hist.push(snap());
-  $('#flow').value = sim.flow; fit(); seedParticles(); setTool(name === 'rocks' ? 'rock' : 'dig'); setSpeed(1); timeline();
+  $('#flow').value = sim.flow; fit(); seedParticles(); setTool(s ? 'look' : name === 'rocks' ? 'rock' : 'dig'); setSpeed(1); timeline();
   if (s) returned(s.t);
   else say(name === 'rocks' ? 'Drag a rock. Tap the creek to drop a new one.' : 'Drag to cut a channel and see if the river takes it.', 7000);
 }
@@ -48,7 +51,7 @@ function returned(t) {
 }
 function leave(steps, label) {
   if (!sim || away) return;
-  drop(); showNow(); sim.life.news = []; before = snap(); record(before);
+  drop(); showNow(); choose(null); undo = []; sim.life.news = []; before = snap(); record(before);
   away = { from: sim.step_, to: sim.step_ + Math.round(steps), label };
   document.body.classList.add('away'); say(label === 'a year' ? 'A year goes by.' : `Away ${label}. The water kept working.`, 0);
 }
@@ -79,10 +82,18 @@ function show(s) {
   if (world) { if (s.w) world.paint(s.w); world.join(true, viewArr.h); }
   document.body.classList.add('past');
 }
-function showNow() { restT = 0; if (view && world) { view = null; world.refresh(); } view = null; document.body.classList.remove('past'); timeline(); }
-range.addEventListener('input', () => { if (!sim) return; const i = +range.value; if (i >= hist.length) showNow(); else show(hist[i]); });
+// Play the past forward like a time-lapse.
+let reel = 0;
+function roll(on) {
+  clearInterval(reel); reel = 0; $('#play').textContent = on ? 'Stop' : 'Play';
+  if (on) reel = setInterval(() => { const i = +range.value + 1; if (i >= hist.length) showNow(); else { range.value = i; show(hist[i]); } }, 150);
+}
+$('#play').onclick = () => { if (reel) return roll(false); if (+range.value >= hist.length - 1 && hist.length) { range.value = 0; show(hist[0]); } roll(true); };
+function showNow() { roll(false); restT = 0; if (view && world) { view = null; world.refresh(); } view = null; document.body.classList.remove('past'); timeline(); }
+range.addEventListener('input', () => { if (!sim) return; roll(false); const i = +range.value; if (i >= hist.length) showNow(); else show(hist[i]); });
 $('#now').onclick = showNow;
-$('#fork').onclick = () => { const s = view; if (!s) return; hist = hist.filter(k => k.step <= s.step); sim.restore(s); if (world) world.restore(s.w); before = null; document.body.classList.remove('compare'); showNow(); say('Time restarts from here.'); save(true); };
+$('#stop').onclick = () => { if (away) away.to = sim.step_; };
+$('#fork').onclick = () => { const s = view; if (!s) return; roll(false); undo = []; hist = hist.filter(k => k.step <= s.step); sim.restore(s); if (world) world.restore(s.w); before = null; document.body.classList.remove('compare'); showNow(); say('Time restarts from here.'); save(true); };
 const cmp = $('#compare');
 cmp.addEventListener('pointerdown', e => { e.preventDefault(); try { cmp.setPointerCapture(e.pointerId); } catch { /* synthetic event */ } if (before) show(before); });
 for (const k of ['pointerup', 'pointercancel']) cmp.addEventListener(k, showNow);
@@ -100,11 +111,13 @@ function fit(keep) {
 function clampCam() {
   cam.s = Math.max(cam.min, Math.min(cam.home * 7, cam.s));
   const hx = canvas.width / cam.s / 2, hy = canvas.height / cam.s / 2, c = (v, h, a, b) => h * 2 >= b - a ? (a + b) / 2 : Math.max(a + h, Math.min(b - h, v));
-  const sx = c(cam.x, hx, 1.2, sim.W - 2.2), sy = c(cam.y, hy, 1.2, sim.H - 2.2);
+  // Any edge of the patch can be brought to the middle of the screen, clear of the buttons.
+  const sx = world ? Math.max(0, Math.min(sim.W, cam.x)) : c(cam.x, hx, -hx * 0.6, sim.W + hx * 0.6), sy = world ? Math.max(0, Math.min(sim.H, cam.y)) : c(cam.y, hy, -hy * 0.6, sim.H + hy * 0.6);
   if (!world || cam.s >= cam.home) { cam.x = sx; cam.y = sy; return; }
   const wx = c(cam.x, hx, X0 + 2, X0 + GW * CELL - 2), wy = c(cam.y, hy, Y0 + 2, Math.max(Y0 + GH * CELL - 2, Y0 + 2 + 2 * hy)); // open sea runs on under the controls
   const t = Math.max(0, Math.log(cam.s / cam.min) / Math.log(cam.home / cam.min)) ** 4; cam.x = wx + (sx - wx) * t; cam.y = wy + (sy - wy) * t;
 }
+function halt() { glide = null; if (sel) sel.follow = false; }
 function flyTo(s, x = sim.W / 2, y = sim.H / 2) { fly = { t: performance.now(), a: { ...cam }, s, x, y }; }
 function flying() {
   if (!fly) return; let k = Math.min(1, (performance.now() - fly.t) / 700); const e = k * k * (3 - 2 * k), { a } = fly;
@@ -113,6 +126,7 @@ function flying() {
   cam.x = a.x + (fly.x - a.x) * f; cam.y = a.y + (fly.y - a.y) * f; if (k >= 1) { fly = null; clampCam(); }
 }
 const goHome = () => flyTo(cam.home), goWorld = () => flyTo(cam.min, X0 + GW * CELL / 2, Y0 + 2 + canvas.height / cam.min / 2);
+const shifted = () => Math.abs(cam.x - sim.W / 2) > 4 || Math.abs(cam.y - sim.H / 2) > 4;
 const outside = () => world && cam.s < cam.home * 0.8;
 const toLand = (px, py) => { const d = canvas.width / innerWidth; return { x: (px * d - canvas.width / 2) / cam.s + cam.x, y: (py * d - canvas.height / 2) / cam.s + cam.y }; };
 addEventListener('resize', () => fit(true)); // a sliding browser toolbar must not reset the zoom
@@ -120,6 +134,7 @@ function zoomBy(f) {
   if (!sim || fly) return;
   if (world && f < 1 && cam.s <= cam.home * 1.05) return goWorld();
   if (outside() && f > 1) return goHome();
+  if (!world && f < 1 && cam.s <= cam.home * 1.05) return goHome();
   cam.s = f < 1 ? Math.max(cam.home, cam.s * f) : cam.s * f; clampCam();
 }
 $('#worldbtn').onclick = () => { if (sim && world && !away) outside() ? goHome() : goWorld(); };
@@ -128,7 +143,7 @@ $('#full').onclick = () => goHome();
 // The map appears only while zoomed in: whole land, with a box around the visible part.
 const map = $('#map'), mc = map.getContext('2d'); let mapT = 0, mapOn = false;
 function drawMap(f) {
-  const on = cam.s > cam.home * 1.02, far = !!outside();
+  const far = !!outside(), on = !far && (cam.s > cam.home * 1.02 || shifted());
   if (far !== document.body.classList.contains('world')) document.body.classList.toggle('world', far);
   if (on !== mapOn) { mapOn = on; document.body.classList.toggle('zoomed', on); }
   $('#zout').disabled = !on && (!world || far); $('#zin').disabled = cam.s >= cam.home * 6.99;
@@ -141,7 +156,7 @@ function drawMap(f) {
   }
   mc.putImageData(map.img, 0, 0);
   const w = Math.min(W, canvas.width / cam.s), h = Math.min(H, canvas.height / cam.s);
-  mc.strokeStyle = '#fff'; mc.lineWidth = 4; mc.strokeRect(Math.max(2, cam.x - w / 2), Math.max(2, cam.y - h / 2), Math.min(w, W - 4), Math.min(h, H - 4));
+  mc.strokeStyle = '#fff'; mc.lineWidth = 4; mc.strokeRect(cam.x - w / 2 + 2, cam.y - h / 2 + 2, w - 4, h - 4);
 }
 function mapMove(e) { if (!e.buttons || !sim) return; const b = map.getBoundingClientRect(); cam.x = (e.clientX - b.x) / b.width * sim.W; cam.y = (e.clientY - b.y) / b.height * sim.H; clampCam(); }
 map.addEventListener('pointerdown', e => { try { map.setPointerCapture(e.pointerId); } catch { /* synthetic event */ } mapMove(e); });
@@ -163,17 +178,18 @@ canvas.addEventListener('pointerdown', e => {
   if (!sim || away) return;
   try { canvas.setPointerCapture(e.pointerId); } catch { /* synthetic event */ }
   pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
-  if (pts.size === 2) { fly = null; stroke = brush = last = null; drop(); const [a, b] = [...pts.values()]; pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; return; }
+  if (pts.size === 2) { fly = null; stroke = brush = last = null; drop(); const [a, b] = [...pts.values()]; pan = null; halt(); pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; return; }
   if (pts.size > 2) return;
   if (fly) return;
   if (outside()) { const w = toLand(e.clientX, e.clientY); if (w.x > -8 && w.y > -8 && w.x < sim.W + 8 && w.y < sim.H + 8) goHome(); else say('Only your valley can be changed. Tap it to go back in.'); return; }
-  if (view) { say('You are looking at the past. Tap Now to change things.'); return; }
+  glide = null;
   // Work starts a beat late so a pinch never leaves a scar.
-  const at = toLand(e.clientX, e.clientY); if (at.x < 1 || at.y < 1 || at.x > sim.W - 2 || at.y > sim.H - 3) return;
+  const at = toLand(e.clientX, e.clientY); const off = at.x < 1 || at.y < 1 || at.x > sim.W - 2 || at.y > sim.H - 3;
+  if (tool === 'look' || view || off) { pan = { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, t: performance.now(), vx: 0, vy: 0, at, off, moved: false }; return; }
   stroke = { t: performance.now(), a: at, live: false };
 });
 function begin() {
-  stroke.live = true; const w = stroke.a; stroke.cut = sim.beginCut(w.x, w.y);
+  stroke.live = true; const w = stroke.a; undo.push({ s: snap(), flood: sim.flood, t: performance.now() }); if (undo.length > 8) undo.shift(); stroke.cut = sim.beginCut(w.x, w.y);
   if (tool === 'rock') {
     held = sim.rockAt(w.x, w.y, 2.5);
     if (!held) { if (sim.rocks.length >= 24) { say('That is all the rocks there are. Move one.'); return; } held = sim.addRock(w.x, w.y, SCENES[scene].rockR * (0.65 + Math.random() * 0.6)); }
@@ -188,6 +204,12 @@ canvas.addEventListener('pointermove', e => {
     const w = toLand(pinch.x, pinch.y); cam.s = Math.max(cam.min, Math.min(cam.home * 7, cam.s * d / Math.max(1, pinch.d)));
     const q = toLand(x, y); cam.x += w.x - q.x; cam.y += w.y - q.y; clampCam(); pinch = { d, x, y }; return;
   }
+  if (pan) {
+    if (!pan.moved && Math.hypot(e.clientX - pan.x0, e.clientY - pan.y0) < 8) return;
+    if (!pan.moved) { pan.moved = true; halt(); }
+    const k = canvas.width / innerWidth / cam.s, dx = (e.clientX - pan.x) * k, dy = (e.clientY - pan.y) * k, t = performance.now(), dt = Math.max(8, t - pan.t);
+    cam.x -= dx; cam.y -= dy; clampCam(); pan.vx = pan.vx * 0.6 - dx / dt * 0.4; pan.vy = pan.vy * 0.6 - dy / dt * 0.4; pan.t = t; pan.x = e.clientX; pan.y = e.clientY; return;
+  }
   if (!stroke) return;
   const w = toLand(e.clientX, e.clientY);
   if (!stroke.live) { if (performance.now() - stroke.t < 60) return; begin(); }
@@ -196,18 +218,75 @@ canvas.addEventListener('pointermove', e => {
 function up(e) {
   if (!pts.delete(e.pointerId)) return;
   if (stroke && !stroke.live && e.type === 'pointerup' && sim && !away) begin();
-  if (pts.size < 2) { if (pinch && world && cam.s < cam.home) cam.s < cam.home * 0.8 ? goWorld() : goHome(); pinch = null; }
+  if (pts.size < 2) { if (pinch && world && cam.s < cam.home) cam.s < cam.home * 0.8 ? goWorld() : flyTo(cam.home, cam.x, cam.y);
+    if (pinch && !fly && pts.size === 1) { const [p] = pts.values(); pan = { x: p.x, y: p.y, x0: p.x, y0: p.y, t: performance.now(), vx: 0, vy: 0, moved: true }; pinch = null; return; } // lift one finger, keep moving
+    pinch = null; }
+  if (pan) {
+    if (pan.moved) { if (performance.now() - pan.t < 60) glide = { x: pan.vx, y: pan.vy }; }
+    else if (e.type === 'pointerup' && sim && !away) {
+      if (pan.off) say(tool === 'look' ? 'Outside your patch. The land carries on, but only the patch can be changed.' : 'Outside your patch. Drag here to move the view.');
+      else if (tool === 'look') tapAt(pan.at); else say('You are looking at the past. Tap Now to change things.');
+    }
+    pan = null; return;
+  }
   if (held) { held.x = clampR(held.tx, sim.W); held.y = clampR(held.ty, sim.H); }
   stroke = last = brush = null; drop();
 }
 const clampR = (v, L) => Math.max(4, Math.min(L - 5, v));
 canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', up);
 canvas.addEventListener('wheel', e => { e.preventDefault(); if (!sim) return; const a = toLand(e.clientX, e.clientY); cam.s *= Math.exp(-e.deltaY * 0.002); clampCam(); const b = toLand(e.clientX, e.clientY); cam.x += a.x - b.x; cam.y += a.y - b.y; clampCam(); }, { passive: false });
+// Browsers turn a tap beside a button into a press of that button. A touch on the land is only ever a touch on the land.
+for (const k of ['touchstart', 'touchend']) canvas.addEventListener(k, e => e.preventDefault(), { passive: false });
 for (const k of ['gesturestart', 'gesturechange']) document.addEventListener(k, e => e.preventDefault(), { passive: false });
 document.addEventListener('touchmove', e => { if (e.target === canvas || e.touches.length > 1) e.preventDefault(); }, { passive: false });
 
+// ---------- looking ----------
+const NAMES = { fish: 'Fish', heron: 'Heron', beaver: 'Beaver', deer: 'Deer', wolf: 'Wolf' }, ROWS = { Fish: 'fish', Herons: 'heron', Beavers: 'beaver', Deer: 'deer', Wolves: 'wolf' };
+let cardT = 0, cardKey = '';
+function choose(s) { sel = s; cardT = 0; cardKey = ''; $('#card').hidden = !s; $('#follow').hidden = !s?.q; }
+function tapAt(p) {
+  const hit = fauna.find(p.x, p.y, Math.max(1.8, 20 / (cam.s * innerWidth / canvas.width)));
+  if (hit) return choose({ ...hit, follow: false });
+  if (sel && !sel.q && Math.hypot(sel.x - p.x, sel.y - p.y) < 3) return choose(null); // same spot again: put it away
+  choose({ x: p.x, y: p.y });
+}
+$('#cardx').onclick = () => choose(null);
+$('#follow').onclick = () => { if (!sel?.q) return; sel.follow = !sel.follow; if (sel.follow && cam.s < cam.home * 2.2) flyTo(cam.home * 3, sel.q.x, sel.q.y); cardT = 0; };
+function card(f, life) {
+  if (!sel) return;
+  if (sel.q && !fauna.has(sel.q)) { choose(null); return; }
+  if (sel.follow && !fly) { cam.x += (sel.q.x - cam.x) * 0.07; cam.y += (sel.q.y - cam.y) * 0.07; clampCam(); }
+  const t = performance.now(); if (t - cardT < 400) return; cardT = t;
+  let r;
+  if (sel.q) { const row = report(life, scene === 'plain').find(k => ROWS[k[0]] === sel.kind); r = { t: fauna.run.includes(sel.q) ? 'Salmon' : NAMES[sel.kind], w: `${row[1] === 'None' ? 'Last' : row[1]} in the valley. ${row[2]}` }; }
+  else {
+    const i = Math.round(sel.y) * sim.W + Math.round(sel.x), step = view ? view.step : sim.step_, rock = (view ? view.rocks : sim.rocks).find(k => Math.hypot(k.x - sel.x, k.y - sel.y) < k.r);
+    let old = null; for (const s of hist) { if (s.step > step - 1000) break; if (!old || s.step <= step - YEAR) old = s; }
+    const c = old && climate(sim.seed, old.step), den = life?.bv.find(b => b.dam && b.dam.p > 0.5 && Math.hypot(b.x - sel.x, b.y - sel.y) < 2.6);
+    r = rock ? { t: 'Rock', w: 'Water speeds up around it and digs beside it.' } : den ? { t: 'Beaver lodge', w: `Home to ${den.fam}.` }
+      : ground(sim, f, i, !view, old, c && `${SEASONS[c.season].toLowerCase()}, year ${c.year + 1}`, life ? [...life.bv.map(b => b.dam).filter(Boolean), ...life.old] : []);
+  }
+  const key = r.t + r.w + sel.follow; if (key === cardKey) return; cardKey = key;
+  $('#cardt').textContent = r.t; $('#cardw').textContent = r.w; $('#follow').textContent = sel.follow ? 'Following' : 'Follow'; $('#follow').setAttribute('aria-pressed', !!sel.follow);
+}
+// From the wildlife list straight to the animal.
+function visit(kind) {
+  const s = view ? view.life : sim.life.s, at = kind === 'beaver' ? s.bv[0] : kind === 'deer' ? s.deer : kind === 'wolf' ? s.wolf : fauna.groups()[kind][0];
+  if (at) { flyTo(cam.home * 3, at.x, at.y); seek = { kind, at }; } else { goHome(); seek = { kind }; }
+}
+function arrive() {
+  if (!seek || fly) return; const k = seek; seek = null; const hit = fauna.find(cam.x, cam.y, k.at ? 40 : 400, k.kind);
+  if (hit) choose({ ...hit, follow: true }); else if (k.at) choose({ x: k.at.x, y: k.at.y });
+}
+// A slip of the finger can be taken back for a little while.
+$('#undo').onclick = () => {
+  const u = undo.pop(); if (!u || !sim || away || view) return; stroke = null; drop();
+  hist = hist.filter(k => k.step <= u.s.step); sim.restore(u.s); sim.flood = u.flood; if (world) world.restore(u.s.w); for (const k of undo) k.t = performance.now(); timeline(); say('Undone.', 1500);
+};
+function undoable() { if (undo.length && !stroke && performance.now() - undo[undo.length - 1].t > 15000) undo = []; const on = undo.length > 0 && !view && !outside(); if ($('#undobox').hidden === on) $('#undobox').hidden = !on; }
+
 // ---------- controls ----------
-function setTool(t) { tool = t; if (t === 'plant') say('Reeds in the shallows, trees and grass on land.'); for (const b of document.querySelectorAll('[data-tool]')) b.setAttribute('aria-pressed', b.dataset.tool === t); }
+function setTool(t) { tool = t; if (t !== 'look') choose(null); if (t === 'look' && sim) once('look', 'Drag to move around. Tap anything to see what it is.'); if (t === 'plant') once('plant', 'Reeds in the shallows, trees and grass on land.'); for (const b of document.querySelectorAll('[data-tool]')) b.setAttribute('aria-pressed', b.dataset.tool === t); }
 function setSpeed(s) { speed = s; $('#speed').textContent = ['Paused', '1x', 'Fast'][s]; }
 for (const b of document.querySelectorAll('[data-tool]')) b.onclick = () => setTool(b.dataset.tool);
 $('#speed').onclick = () => setSpeed((speed + 1) % 3);
@@ -257,15 +336,16 @@ function particles(move) {
 }
 
 // ---------- wildlife ----------
-let bookT = 0; const book = $('#book');
-$('#lifebtn').onclick = () => { closeMenu(); book.hidden = !book.hidden; bookT = 0; $('#lifebtn').setAttribute('aria-pressed', !book.hidden); document.body.classList.toggle('book', !book.hidden); };
+let bookT = 0, bookKey = ''; const book = $('#book');
+$('#lifebtn').onclick = () => { closeMenu(); choose(null); book.hidden = !book.hidden; bookT = 0; bookKey = ''; $('#lifebtn').setAttribute('aria-pressed', !book.hidden); document.body.classList.toggle('book', !book.hidden); };
 $('#bookx').onclick = () => $('#lifebtn').click();
 const el = (tag, text) => { const e = document.createElement(tag); e.textContent = text; return e; };
 function wildlife(s) {
   const t = performance.now();
   if (!away && !view && sim.life.news.length && !$('#note').classList.contains('on')) say(sim.life.news.shift(), 4500);
   if (book.hidden || t - bookT < 600) return; bookT = t;
-  $('#kinds').replaceChildren(...report(s, scene === 'plain').map(([k, n, why]) => { const d = el('div', ''); d.append(el('b', k), el('i', n), el('span', why)); if (n === 'None') d.className = 'none'; return d; }));
+  const key = JSON.stringify([report(s, scene === 'plain'), s?.log]); if (key === bookKey) return; bookKey = key; // rebuilding under a finger would eat the tap
+  $('#kinds').replaceChildren(...report(s, scene === 'plain').map(([k, n, why]) => { const d = el('button', ''); d.append(el('b', k), el('i', n), el('span', why)); if (n === 'None') { d.className = 'none'; d.disabled = true; } d.onclick = () => { $('#lifebtn').click(); k === 'Geese' ? goWorld() : visit(ROWS[k]); }; return d; }));
   const log = (s?.log || []).slice(-6).reverse();
   $('#log').replaceChildren(...(log.length ? log.map(e => { const c = climate(sim.seed, e.s), d = el('div', ''); d.append(el('span', `${SEASONS[c.season]}, year ${c.year + 1}`), el('p', e.t)); return d; }) : [el('p', 'Nothing has arrived yet.')]));
 }
@@ -299,6 +379,7 @@ function frame() {
   requestAnimationFrame(frame);
   if (!sim) return;
   const t0 = performance.now(); flying(); pace(t0);
+  if (glide && !fly) { const d = Math.min(40, t0 - last0), k = Math.exp(-d / 260); cam.x += glide.x * d; cam.y += glide.y * d; glide.x *= k; glide.y *= k; clampCam(); if (Math.hypot(glide.x, glide.y) * cam.s < 0.02) glide = null; }
   if (stroke && !stroke.live && t0 - stroke.t > 90) begin();
   if (stroke && last && brush && !view) work(last, last, true);
   if (held) { // heavy: the rock lags the finger
@@ -325,11 +406,16 @@ function frame() {
     world: !!world, sky, rain: Math.max(sky.rain, called), q: [q, q, qOut] }, cam, performance.now() / 1000, rocks, brush, seg, outside() ? 0 : n);
   const wild = view ? view.life : sim.life.s, far = !!outside();
   if (away) fauna.draw({ s: null }, 0, 0);
-  else fauna.draw({ s: wild, f, W: sim.W, H: sim.H, cam, k: cam.s * innerWidth / canvas.width, sky, step: view ? view.step : sim.step_, touch: brush, world: far, moving: !!view || speed > 0, big: scene === 'rocks', rest: far ? restSpots() : null }, t0 / 1000, (t0 - last0) / 1000);
-  last0 = t0; wildlife(wild); readouts(sky, q);
+  else fauna.draw({ s: wild, f, W: sim.W, H: sim.H, cam, k: cam.s * innerWidth / canvas.width, sky, step: view ? view.step : sim.step_, touch: brush, world: far, moving: !!view || speed > 0, big: scene === 'rocks', rest: far ? restSpots() : null, sel: sel && !far ? sel.q ? { x: sel.q.x, y: sel.q.y, r: 2.2 } : { x: sel.x, y: sel.y, r: 1 } : null }, t0 / 1000, (t0 - last0) / 1000);
+  last0 = t0; if (!away) { arrive(); card(f, wild); undoable(); } wildlife(wild); readouts(sky, q);
   drawMap(f);
 }
+new ResizeObserver(() => document.body.style.setProperty('--dock', $('#dock').offsetHeight + 'px')).observe($('#dock'));
 setInterval(() => save(false), 10000);
+// Watching needs no touching, so hold the screen on for five minutes after the last touch.
+let awake = null, touched = 0;
+const lamp = async () => { const want = !document.hidden && performance.now() - touched < 300000; try { if (want && !awake) { awake = await navigator.wakeLock?.request('screen') || null; awake?.addEventListener('release', () => { awake = null; }); } else if (!want && awake) await awake.release(); } catch { /* not allowed here */ } };
+addEventListener('pointerdown', () => { touched = performance.now(); lamp(); }, true); setInterval(lamp, 15000);
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) { leftAt = Date.now(); save(true); } else if (leftAt && sim && !away) returned(leftAt);
 });
@@ -337,4 +423,4 @@ addEventListener('pagehide', () => save(true));
 
 try { R = new Renderer(canvas); fauna = new Fauna($('#fauna')); open(location.hash === '#rocks' ? 'rocks' : 'plain'); frame(); }
 catch (e) { say(e.message, 0); }
-window.__crick = { get sim() { return sim; }, get hist() { return hist; }, get away() { return away; }, get view() { return view; }, get wide() { return world; }, cam, world: toLand, leave, get fauna() { return fauna; } };
+window.__crick = { get sim() { return sim; }, get hist() { return hist; }, get away() { return away; }, get view() { return view; }, get wide() { return world; }, cam, world: toLand, leave, get fauna() { return fauna; }, get sel() { return sel; } };

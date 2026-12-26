@@ -42,12 +42,20 @@ input[type=range]{flex:1;width:100%;min-width:0;height:32px;margin:0;accent-colo
 .zoomed #mapbox{display:block}
 .zoomed #note{left:auto;right:8px;transform:none;max-width:calc(100vw - 112px)}
 .away #zoom,.away #mapbox{display:none}
+#zoom #worldbtn{font-size:14px;width:56px}
+#zoom button{width:56px}
+#when{white-space:nowrap;min-width:108px}
+#stats{display:none;grid-template-columns:repeat(3,1fr);text-align:center;font-size:13px;color:#c9c8bf;padding:4px 0 6px}
+#stats b{display:block;font-size:17px;color:#f3f1ea}
+.world #stats{display:grid}.world #tools{display:none}
+.world #worldbtn{background:#e9e3d2;color:#1b211f}
+[data-scene=rocks] #worldbtn{display:none}
 </style>
 </head>
 <body>
 <canvas id="c" aria-label="A miniature river landscape you can reshape by touch"></canvas>
 <div id="top">
-  <div class="pane"><button id="sleep">Skip a night</button><button id="flood">Flood</button></div>
+  <div class="pane"><button id="sleep">Skip a year</button><button id="flood">Flood</button></div>
   <div class="pane"><button id="speed" aria-label="Change speed">1x</button><button id="more" aria-expanded="false">More</button></div>
 </div>
 <div id="menu" class="pane" hidden>
@@ -57,15 +65,16 @@ input[type=range]{flex:1;width:100%;min-width:0;height:32px;margin:0;accent-colo
   <button id="fresh">New land</button>
 </div>
 <div id="mapbox" class="pane"><canvas id="map" aria-label="Map of the whole land. Drag to move the view."></canvas><button id="full">Full view</button></div>
-<div id="zoom" class="pane"><button id="zin" aria-label="Zoom in">+</button><button id="zout" aria-label="Zoom out">&minus;</button></div>
+<div id="zoom" class="pane"><button id="worldbtn" aria-label="Show or leave the wider world">World</button><button id="zin" aria-label="Zoom in">+</button><button id="zout" aria-label="Zoom out">&minus;</button></div>
 <div id="note" class="pane" role="status"></div>
 <div id="comparebox" class="pane"><button id="compare">Before</button></div>
 <div id="dock" class="pane">
-  <div id="timebar"><span>Time</span><input id="time" type="range" min="0" max="1" value="1" step="1" aria-label="Look back in time"></div>
+  <div id="timebar"><span id="when">Spring, year 1</span><input id="time" type="range" min="0" max="1" value="1" step="1" aria-label="Look back in time"></div>
   <div class="row" id="tools"><button data-tool="dig">Dig</button><button data-tool="raise">Raise</button><button data-tool="rock">Rock</button><button data-tool="plant">Plant</button></div>
+  <div id="stats"><div><b id="snow">None</b>Mountain snow</div><div><b id="river">Normal</b>River</div><div><b id="delta">0%</b>Delta growth</div></div>
   <div class="row" id="past"><button id="fork">Restart from here</button><button id="now" aria-pressed="true">Now</button></div>
 </div>
 <div id="bar"></div>
-<script type="module" src="main.js?v=6"></script>
+<script type="module" src="main.js?v=7"></script>
 </body>
 </html>

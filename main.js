@@ -1,5 +1,5 @@
-import { Sim, SCENES } from './sim.js?v=5';
-import { Renderer } from './render.js?v=5';
+import { Sim, SCENES } from './sim.js?v=6';
+import { Renderer } from './render.js?v=6';
 const $ = q => document.querySelector(q), canvas = $('#c');
 const NIGHT = 8000, KEEP = 160, EVERY = 250, PER_HOUR = 800, MAX_AWAY = 14000;
 let R, sim, scene, tool = 'dig', speed = 1, hist = [], view = null, viewArr, away = null, before = null, noticeT = 0;
@@ -62,8 +62,8 @@ const range = $('#time');
 function timeline() { range.max = Math.max(1, hist.length); if (!view) range.value = range.max; }
 function show(s) {
   const N = sim.N; view = s;
-  viewArr ??= {}; if (!viewArr.z || viewArr.z.length !== N) for (const k of ['z', 'h', 'veg', 'mud', 'u', 'v']) viewArr[k] = new Float32Array(N);
-  for (let i = 0; i < N; i++) { viewArr.z[i] = s.z[i] / 5000; viewArr.h[i] = s.h[i] / 100; viewArr.veg[i] = s.veg[i] / (s.vq || 255); }
+  viewArr ??= {}; if (!viewArr.z || viewArr.z.length !== N) for (const k of ['z', 'h', 'veg', 'reed', 'tree', 'mud', 'u', 'v']) viewArr[k] = new Float32Array(N);
+  for (let i = 0; i < N; i++) { viewArr.z[i] = s.z[i] / 5000; viewArr.h[i] = s.h[i] / 100; viewArr.veg[i] = Math.min(1, s.veg[i] / (s.vq || 255)); viewArr.reed[i] = s.reed ? s.reed[i] / 255 : 0; viewArr.tree[i] = s.tree ? s.tree[i] / 255 : 0; }
   document.body.classList.add('past');
 }
 function showNow() { view = null; document.body.classList.remove('past'); timeline(); }
@@ -103,7 +103,7 @@ function drawMap(f) {
   if (map.width !== W || map.height !== H || !map.img) { map.width = W; map.height = H; map.img = mc.createImageData(W, H); mapT = 0; }
   if (now - mapT > 250) {
     mapT = now; const d = map.img.data;
-    for (let i = 0; i < W * H; i++) { const v = f.veg[i], w = f.h[i] > 0.04; d[i * 4] = w ? 38 : 190 - 105 * v; d[i * 4 + 1] = w ? 104 : 172 - 52 * v; d[i * 4 + 2] = w ? 128 : 140 - 85 * v; d[i * 4 + 3] = 255; }
+    for (let i = 0; i < W * H; i++) { const v = f.veg[i] + f.tree[i] * 0.6, w = f.h[i] > 0.04; d[i * 4] = w ? 38 : 190 - 105 * v; d[i * 4 + 1] = w ? 104 : 172 - 52 * v; d[i * 4 + 2] = w ? 128 : 140 - 85 * v; d[i * 4 + 3] = 255; }
   }
   mc.putImageData(map.img, 0, 0);
   const w = Math.min(W, canvas.width / cam.s), h = Math.min(H, canvas.height / cam.s);
@@ -170,7 +170,7 @@ for (const k of ['gesturestart', 'gesturechange']) document.addEventListener(k, 
 document.addEventListener('touchmove', e => { if (e.target === canvas || e.touches.length > 1) e.preventDefault(); }, { passive: false });
 
 // ---------- controls ----------
-function setTool(t) { tool = t; for (const b of document.querySelectorAll('[data-tool]')) b.setAttribute('aria-pressed', b.dataset.tool === t); }
+function setTool(t) { tool = t; if (t === 'plant') say('Reeds in the shallows, trees and grass on land.'); for (const b of document.querySelectorAll('[data-tool]')) b.setAttribute('aria-pressed', b.dataset.tool === t); }
 function setSpeed(s) { speed = s; $('#speed').textContent = ['Paused', '1x', 'Fast'][s]; }
 for (const b of document.querySelectorAll('[data-tool]')) b.onclick = () => setTool(b.dataset.tool);
 $('#speed').onclick = () => setSpeed((speed + 1) % 3);
@@ -241,7 +241,7 @@ function frame() {
   }
   const f = view ? viewArr : sim, rocks = (view ? view.rocks : sim.rocks).filter(k => k.held || (f.z[(k.y | 0) * sim.W + (k.x | 0)] < k.base + 0.35 + k.r * 0.32));
   const n = view ? 0 : particles(running);
-  R.draw({ z: f.z, h: f.h, veg: f.veg, mud: f.mud, u: f.u, v: f.v, W: sim.W, H: sim.H, slope: sim.p.slope }, cam, performance.now() / 1000, rocks, brush, seg, n);
+  R.draw({ z: f.z, h: f.h, veg: f.veg, mud: f.mud, reed: f.reed, tree: f.tree, crown: scene === 'rocks' ? 7 : 3, u: f.u, v: f.v, W: sim.W, H: sim.H, slope: sim.p.slope }, cam, performance.now() / 1000, rocks, brush, seg, n);
   drawMap(f);
 }
 setInterval(() => save(false), 10000);

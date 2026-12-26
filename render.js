@@ -4,13 +4,21 @@ const FS = `#version 300 es
 precision highp float; precision highp sampler2D;
 in vec2 s; out vec4 o;
 uniform sampler2D A, B; uniform vec2 G, view, cam; uniform float scale, T, slope;
-uniform vec4 R[24]; uniform float held[24]; uniform int nR; uniform vec4 brush;
+uniform vec4 R[24]; uniform float held[24]; uniform int nR; uniform vec4 brush; uniform float cs;
 float hash(vec2 p){ p=fract(p*vec2(123.34,456.21)); p+=dot(p,p+45.32); return fract(p.x*p.y); }
 float ns(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f);
   return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y); }
 float fb(vec2 p){ return ns(p)*.5+ns(p*2.1+7.)*.3+ns(p*4.3+3.)*.2; }
 vec4 sA(vec2 w){ return texture(A,(w+.5)/G); }
 vec4 sA4(vec2 w){ return .25*(sA(w+vec2(.45,.2))+sA(w+vec2(-.2,.45))+sA(w+vec2(-.45,-.2))+sA(w+vec2(.2,-.45))); }
+// Canopies: one jittered crown per grid square, sized by how grown the tree there is.
+vec4 crown(vec2 w,float grow){ vec2 g=w/cs, i0=floor(g); vec4 best=vec4(0.);
+  for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){ vec2 i=i0+vec2(x,y); float r1=hash(i+3.1),r2=hash(i+9.7);
+    vec2 c=(i+.5+.7*(vec2(r1,r2)-.5)); float t=texture(B,(c*cs+.5)/G).w; if(t<.06) continue;
+    float r=(.22+.5*sqrt(t))*(.8+.4*hash(i+5.5))*grow; vec2 d=g-c; float an=atan(d.y,d.x);
+    float l=length(d)/(r*(1.+.09*sin(an*5.+r1*30.)+.06*sin(an*9.+r2*30.)));
+    if(l<1.){ float hgt=(1.-l*l)*(.6+t*.4)+r2*.15; if(hgt>best.x) best=vec4(hgt,d/r,r1); } }
+  return best; }
 void main(){
   vec2 w=cam+vec2(s.x,-s.y)*view/scale*.5;
   if(w.x<.5||w.y<1.||w.x>G.x-1.5||w.y>G.y-2.){ o=vec4(.075,.085,.08,1.); return; }
@@ -47,6 +55,13 @@ void main(){
   wc+=vec3(.55,.66,.66)*max(0.,sl)*.55; wc-=max(0.,-sl)*.09;
   float foam=smoothstep(1.35,2.5,sp)*smoothstep(.50,.72,rip); wc=mix(wc,vec3(.88,.93,.92),foam*.65);
   c=mix(c,wc,wet);
+  // reeds stand in the shallows
+  float rd=b.z; if(rd>.03){ float bl=ns(vec2(w.x*7.+sin(w.y*2.+T*.8)*.25,w.y*2.2)); float m=smoothstep(.75-.55*rd,.95-.45*rd,bl+.25*(fb(w*1.4+31.)-.5));
+    c=mix(c,mix(vec3(.30,.38,.15),vec3(.66,.62,.32),ns(w*5.+8.))*lit,m*.9); }
+  // trees, with shadows on whatever lies beside them
+  if(crown(w+vec2(-.68,-.73)*cs*.22,1.).x>0.) c*=.62;
+  vec4 cr=crown(w,1.); if(cr.x>0.){ vec3 tn=normalize(vec3(cr.yz*.9+(vec2(ns(w*4.),ns(w*4.+40.))-.5)*.9,.75));
+    vec3 tc=mix(vec3(.10,.23,.10),vec3(.27,.38,.17),cr.w); c=tc*(.35+1.05*max(0.,dot(tn,L)))*(.75+.5*fb(w*3.+60.)); }
   // rocks
   for(int k=0;k<24;k++){ if(k>=nR) break; vec4 q=R[k]; float up=held[k];
     vec2 d=w-q.xy; float an=atan(d.y,d.x);
@@ -105,7 +120,7 @@ export class Renderer {
     const { a, b } = this;
     for (let i = 0, k = 0; i < N; i++, k += 4) {
       a[k] = f.z[i] - 5 - (H - (i / W | 0)) * f.slope; a[k + 1] = f.h[i]; a[k + 2] = f.veg[i]; a[k + 3] = f.mud[i];
-      b[k] = f.u[i]; b[k + 1] = f.v[i];
+      b[k] = f.u[i]; b[k + 1] = f.v[i]; b[k + 2] = f.reed[i]; b[k + 3] = f.tree[i];
     }
     for (const [n, d] of [[0, a], [1, b]]) {
       gl.activeTexture(gl.TEXTURE0 + n); gl.bindTexture(gl.TEXTURE_2D, this.tex[n]);
@@ -116,6 +131,7 @@ export class Renderer {
     const { P, U } = this.land; gl.useProgram(P);
     gl.uniform1i(U.A, 0); gl.uniform1i(U.B, 1); gl.uniform2f(U.G, W, H); gl.uniform2f(U.view, cw, ch);
     gl.uniform2f(U.cam, cam.x, cam.y); gl.uniform1f(U.scale, cam.s); gl.uniform1f(U.T, t % 1000);
+    gl.uniform1f(U.cs, f.crown);
     const n = Math.min(24, rocks.length);
     for (let k = 0; k < n; k++) { const q = rocks[k]; this.R.set([q.x, q.y, q.r, q.seed], k * 4); this.held[k] = q.lift || 0; }
     gl.uniform4fv(U.R, this.R); gl.uniform1fv(U.held, this.held); gl.uniform1i(U.nR, n);

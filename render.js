@@ -1,0 +1,131 @@
+const VS = `#version 300 es
+in vec2 p; out vec2 s; void main(){ s=p; gl_Position=vec4(p,0.,1.); }`;
+const FS = `#version 300 es
+precision highp float; precision highp sampler2D;
+in vec2 s; out vec4 o;
+uniform sampler2D A, B; uniform vec2 G, view, cam; uniform float scale, T, slope;
+uniform vec4 R[24]; uniform float held[24]; uniform int nR; uniform vec4 brush;
+float hash(vec2 p){ p=fract(p*vec2(123.34,456.21)); p+=dot(p,p+45.32); return fract(p.x*p.y); }
+float ns(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f);
+  return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y); }
+float fb(vec2 p){ return ns(p)*.5+ns(p*2.1+7.)*.3+ns(p*4.3+3.)*.2; }
+vec4 sA(vec2 w){ return texture(A,(w+.5)/G); }
+vec4 sA4(vec2 w){ return .25*(sA(w+vec2(.45,.2))+sA(w+vec2(-.2,.45))+sA(w+vec2(-.45,-.2))+sA(w+vec2(.2,-.45))); }
+void main(){
+  vec2 w=cam+vec2(s.x,-s.y)*view/scale*.5;
+  if(w.x<.5||w.y<1.||w.x>G.x-1.5||w.y>G.y-2.){ o=vec4(.075,.085,.08,1.); return; }
+  vec4 a=sA4(w); vec4 b=texture(B,(w+.5)/G);
+  float e=.7;
+  vec2 gr=vec2(sA4(w+vec2(e,0)).x-sA4(w-vec2(e,0)).x, sA4(w+vec2(0,e)).x-sA4(w-vec2(0,e)).x)/(2.*e);
+  float veg=smoothstep(.08,.75,a.z+.35*(fb(w*1.3)-.5));
+  float grain=fb(w*3.2), peb=ns(w*7.);
+  vec3 L=normalize(vec3(-.6,-.65,.75));
+  // ground
+  vec2 bump=vec2(ns(w*5.+.2)-ns(w*5.-.2),ns(w*5.+vec2(.2,-.2))-ns(w*5.-vec2(.2,-.2)))*.5;
+  vec2 tuft=vec2(fb(w*2.2+vec2(.25,0))-fb(w*2.2-vec2(.25,0)),fb(w*2.2+vec2(0,.25))-fb(w*2.2-vec2(0,.25)));
+  vec3 n=normalize(vec3(-gr*2.6-mix(bump*.5,tuft*2.4,veg),1.));
+  float lit=.42+.78*max(0.,dot(n,L));
+  // cast shadow from banks
+  float sh=0.; for(int k=1;k<5;k++){ float d=float(k)*.9; sh=max(sh,sA(w+vec2(-.68,-.73)*d).x-a.x-d*.13); }
+  lit*=1.-.55*smoothstep(0.,.25,sh);
+  vec3 gravel=mix(vec3(.60,.52,.41),vec3(.80,.73,.61),grain); gravel=mix(gravel,vec3(.50,.47,.43),step(.8,peb)*.5);
+  vec3 grass=mix(vec3(.20,.32,.13),vec3(.45,.54,.22),fb(w*.9+11.)); grass=mix(grass,vec3(.13,.25,.11),smoothstep(.55,.8,fb(w*1.7+4.))*a.z);
+  vec3 sprout=mix(gravel,vec3(.50,.55,.27),.6);
+  vec3 c=mix(gravel,mix(sprout,grass,smoothstep(.3,1.,veg)),veg);
+  // damp margin
+  float hw=a.y; c*=mix(1.,.72,smoothstep(.0,.03,hw)); c*=lit*1.12;
+  // water
+  float wet=smoothstep(.012,.05,hw);
+  vec2 v=b.xy; float sp=length(v);
+  float f1=fract(T*.35), f2=fract(T*.35+.5);
+  float r1=fb((w-v*f1*2.6)*vec2(1.5)), r2=fb((w-v*f2*2.6)*vec2(1.5)+19.);
+  float rip=mix(r1,r2,abs(f1*2.-1.));
+  vec3 deep=mix(vec3(.05,.27,.32),vec3(.36,.31,.21),clamp(a.w*42.,0.,.6));
+  vec3 wc=mix(c*vec3(.62,.86,.84),deep,1.-exp(-hw*3.6));
+  float sl=(rip-.5)*smoothstep(.05,.9,sp);
+  wc+=vec3(.55,.66,.66)*max(0.,sl)*.55; wc-=max(0.,-sl)*.09;
+  float foam=smoothstep(1.35,2.5,sp)*smoothstep(.50,.72,rip); wc=mix(wc,vec3(.88,.93,.92),foam*.65);
+  c=mix(c,wc,wet);
+  // rocks
+  for(int k=0;k<24;k++){ if(k>=nR) break; vec4 q=R[k]; float up=held[k];
+    vec2 d=w-q.xy; float an=atan(d.y,d.x);
+    float rr=q.z*(1.+.10*sin(an*3.+q.w*40.)+.06*sin(an*5.+q.w*90.))*(1.+.12*up);
+    vec2 sd=d-vec2(.35,.4)*q.z*(.5+1.4*up); c*=1.-.45*(1.-smoothstep(rr*.75,rr*1.15,length(sd)));
+    float l=length(d)/rr; if(l<1.){
+      vec2 fd=d/rr; float fac=ns(d*1.1/q.z*2.5+q.w*50.);
+      vec3 rn=normalize(vec3(fd*.95+(fac-.5)*.7,sqrt(max(.05,1.-l*l))));
+      vec3 rc=mix(vec3(.42,.42,.43),vec3(.60,.58,.54),fb(d*1.4+q.w*30.));
+      rc=mix(rc,vec3(.36,.42,.27),smoothstep(.55,.75,fb(d*.8+q.w*70.))*.55);
+      rc*=.35+.95*max(0.,dot(rn,L)); c=mix(c,rc,smoothstep(1.,.93,l)); } }
+  if(brush.z>0.){ float d=abs(length(w-brush.xy)-brush.z); c=mix(c,vec3(1.),.6*(1.-smoothstep(0.,1.6/scale*brush.w,d))); }
+  vec2 m=min(w,G-w); c*=.75+.25*smoothstep(0.,6.,min(m.x,m.y));
+  o=vec4(c,1.);
+}`;
+const PV = `#version 300 es
+in vec3 p; uniform vec2 view,cam; uniform float scale; out float al;
+void main(){ vec2 q=(p.xy-cam)*scale*2./view; gl_Position=vec4(q.x,-q.y,0.,1.); al=p.z; }`;
+const PF = `#version 300 es
+precision mediump float; in float al; out vec4 o; void main(){ o=vec4(vec3(.93,.98,.96)*al,al); }`;
+
+export class Renderer {
+  constructor(canvas) {
+    const gl = this.gl = canvas.getContext('webgl2', { antialias: true, alpha: false, preserveDrawingBuffer: false });
+    if (!gl) throw new Error('This needs WebGL 2, which this browser does not offer.');
+    this.canvas = canvas;
+    const prog = (v, f) => {
+      const P = gl.createProgram();
+      for (const [t, src] of [[gl.VERTEX_SHADER, v], [gl.FRAGMENT_SHADER, f]]) {
+        const s = gl.createShader(t); gl.shaderSource(s, src); gl.compileShader(s);
+        if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+        gl.attachShader(P, s);
+      }
+      gl.bindAttribLocation(P, 0, 'p'); gl.linkProgram(P);
+      if (!gl.getProgramParameter(P, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(P));
+      const U = {}; const n = gl.getProgramParameter(P, gl.ACTIVE_UNIFORMS);
+      for (let i = 0; i < n; i++) { const nm = gl.getActiveUniform(P, i).name; U[nm.replace('[0]', '')] = gl.getUniformLocation(P, nm); }
+      return { P, U };
+    };
+    this.land = prog(VS, FS); this.part = prog(PV, PF);
+    this.quad = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, this.quad);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+    this.lines = gl.createBuffer(); gl.enableVertexAttribArray(0);
+    this.tex = [0, 1].map(() => {
+      const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
+      for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.LINEAR);
+      for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.CLAMP_TO_EDGE);
+      return t;
+    });
+    this.R = new Float32Array(96); this.held = new Float32Array(24);
+  }
+  // f: {z,h,veg,mud,u,v} arrays, W, H, slope
+  draw(f, cam, t, rocks, brush, seg, segN) {
+    const { gl } = this, { W, H } = f, N = W * H;
+    if (!this.a || this.a.length !== N * 4) { this.a = new Float32Array(N * 4); this.b = new Float32Array(N * 4); }
+    const { a, b } = this;
+    for (let i = 0, k = 0; i < N; i++, k += 4) {
+      a[k] = f.z[i] - 5 - (H - (i / W | 0)) * f.slope; a[k + 1] = f.h[i]; a[k + 2] = f.veg[i]; a[k + 3] = f.mud[i];
+      b[k] = f.u[i]; b[k + 1] = f.v[i];
+    }
+    for (const [n, d] of [[0, a], [1, b]]) {
+      gl.activeTexture(gl.TEXTURE0 + n); gl.bindTexture(gl.TEXTURE_2D, this.tex[n]);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, W, H, 0, gl.RGBA, gl.FLOAT, d);
+    }
+    const cw = this.canvas.width, ch = this.canvas.height;
+    gl.viewport(0, 0, cw, ch); gl.disable(gl.BLEND);
+    const { P, U } = this.land; gl.useProgram(P);
+    gl.uniform1i(U.A, 0); gl.uniform1i(U.B, 1); gl.uniform2f(U.G, W, H); gl.uniform2f(U.view, cw, ch);
+    gl.uniform2f(U.cam, cam.x, cam.y); gl.uniform1f(U.scale, cam.s); gl.uniform1f(U.T, t % 1000);
+    const n = Math.min(24, rocks.length);
+    for (let k = 0; k < n; k++) { const q = rocks[k]; this.R.set([q.x, q.y, q.r, q.seed], k * 4); this.held[k] = q.lift || 0; }
+    gl.uniform4fv(U.R, this.R); gl.uniform1fv(U.held, this.held); gl.uniform1i(U.nR, n);
+    gl.uniform4f(U.brush, brush ? brush.x : 0, brush ? brush.y : 0, brush ? brush.r : 0, 2);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.quad); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    if (segN) {
+      gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+      const q = this.part; gl.useProgram(q.P); gl.uniform2f(q.U.view, cw, ch); gl.uniform2f(q.U.cam, cam.x, cam.y); gl.uniform1f(q.U.scale, cam.s);
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.lines); gl.bufferData(gl.ARRAY_BUFFER, seg.subarray(0, segN * 3), gl.DYNAMIC_DRAW);
+      gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0); gl.drawArrays(gl.LINES, 0, segN);
+    }
+  }
+}

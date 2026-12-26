@@ -44,7 +44,7 @@ export class Sim {
     this.W = W; this.H = H; this.N = N;
     for (const k of ['z', 'h', 'qx', 'qy', 'u', 'v', 'qs', 'veg', 'rock', 'near', 'dz', 'lim', 'nqx', 'nqy', 'mud', 'b', 'e'])
       this[k] = new Float32Array(N);
-    this.rocks = []; this.step_ = 0; this.flow = 1; this.flood = 0; this.feed = 0; this.outSed = 0;
+    this.rocks = []; this.step_ = 0; this.flow = 1; this.flood = 0;
     this.rand = rng(seed); this.generate();
   }
 
@@ -67,6 +67,7 @@ export class Sim {
       }
     }
     this.mean = sum / this.N;
+    this.start = this.z.slice();
     this.z0 = this.z.slice(0, W * 4); // the river enters over a bed of fixed height
     for (let k = 0; k < p.rocks; k++)
       this.addRock(this.cx + (r() - 0.5) * p.chan * 1.2, H * (0.2 + 0.65 * (k + r() * 0.6) / p.rocks), p.rockR * (0.6 + r() * 0.6));
@@ -117,6 +118,34 @@ export class Sim {
   // amt > 0 raises ground, < 0 digs. Brush is smooth.
   sculpt(x, y, r, amt) {
     this.brush(x, y, r, (i, w) => { this.z[i] = Math.max(0.5, Math.min(12, this.z[i] + amt * w)); if (amt < 0) this.veg[i] *= 1 - w * 0.8; else this.veg[i] *= 1 - w * 0.5; });
+  }
+  // A cut that starts under water keeps that bed level: it never climbs over a bank on its way out.
+  beginCut(x, y) {
+    const i = Math.max(1, Math.min(this.H - 2, y | 0)) * this.W + Math.max(1, Math.min(this.W - 2, x | 0));
+    return { floor: this.h[i] > 0.04 ? this.z[i] - 0.12 : null };
+  }
+  cut(c, x, y, r, amt) {
+    this.sculpt(x, y, r, -amt);
+    if (c.floor === null) return;
+    c.floor = Math.max(0.5, c.floor - amt * 0.03); // slight fall keeps water moving; holding still digs deeper
+    this.brush(x, y, r, (i, w) => {
+      const t = c.floor + (1 - w) * 0.7;
+      if (this.z[i] > t) { this.z[i] = t; this.veg[i] *= 0.2; }
+    });
+  }
+  // Lands saved before both river ends had fixed levels are tilted, with trenches along both edges.
+  // Take out the tilt row by row and refill the edges; channels and hills keep their shape.
+  level() {
+    const { W, H, z, p } = this, off = new Float32Array(H), T0 = 10, T1 = H - 24;
+    for (let y = 0; y < H; y++) { let s = 0; for (let x = 0; x < W; x++) s += z[y * W + x] - this.start[y * W + x]; off[y] = s / W; }
+    for (let y = T0; y <= T1; y++) {
+      let s = 0, n = 0; for (let k = Math.max(T0, y - 10); k <= Math.min(T1, y + 10); k++) { s += off[k]; n++; }
+      for (let x = 0; x < W; x++) z[y * W + x] -= s / n;
+    }
+    for (let y = 0; y < T0; y++) for (let x = 0; x < W; x++) z[y * W + x] = z[T0 * W + x] + (T0 - y) * p.slope;
+    for (let y = T1 + 1; y < H; y++) for (let x = 0; x < W; x++) z[y * W + x] = z[T1 * W + x] - (y - T1) * p.slope;
+    for (const k of this.rocks) k.base = this.bedAt(k.x, k.y);
+    this.stampRocks();
   }
   // Wild growth stops at 1. Planting by hand reaches 2: thicket that grips banks about twice as hard.
   plant(x, y, r) { this.brush(x, y, r, (i, w) => { if (this.h[i] < 0.08) this.veg[i] = Math.min(2, this.veg[i] + w * 0.3); }); }
@@ -288,7 +317,7 @@ export class Sim {
     for (let i = 0; i < N; i++) {
       z[i] = Math.max(0, Math.min(65535, this.z[i] * 5000)); h[i] = Math.min(255, this.h[i] * 100); veg[i] = this.veg[i] * 127;
     }
-    return { vq: 127, step: this.step_, z, h, veg, rocks: this.rocks.filter(k => !k.held).map(k => ({ ...k })) };
+    return { ends: 1, vq: 127, step: this.step_, z, h, veg, rocks: this.rocks.filter(k => !k.held).map(k => ({ ...k })) };
   }
   restore(s) {
     for (let i = 0; i < this.N; i++) { this.z[i] = s.z[i] / 5000; this.h[i] = s.h[i] / 100; this.veg[i] = s.veg[i] / (s.vq || 255); }

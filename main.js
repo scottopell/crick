@@ -1,5 +1,5 @@
-import { Sim, SCENES } from './sim.js?v=3';
-import { Renderer } from './render.js?v=3';
+import { Sim, SCENES } from './sim.js?v=4';
+import { Renderer } from './render.js?v=4';
 const $ = q => document.querySelector(q), canvas = $('#c');
 const NIGHT = 8000, KEEP = 160, EVERY = 250, PER_HOUR = 800, MAX_AWAY = 14000;
 let R, sim, scene, tool = 'dig', speed = 1, hist = [], view = null, viewArr, away = null, before = null, noticeT = 0;
@@ -13,7 +13,7 @@ const get = async k => { const d = await db; if (!d) return null; return new Pro
 let lastHist = 0, leftAt = 0;
 function save(full) {
   if (!sim || away) return;
-  put('now-' + scene, { t: Date.now(), seed: sim.seed, cx: sim.cx, mean: sim.mean, feed: sim.outSed, flow: sim.flow, snap: sim.snapshot() });
+  put('now-' + scene, { t: Date.now(), seed: sim.seed, cx: sim.cx, mean: sim.mean, flow: sim.flow, snap: sim.snapshot() });
   if (full || Date.now() - lastHist > 60000) { lastHist = Date.now(); put('hist-' + scene, hist); }
 }
 
@@ -27,7 +27,7 @@ async function open(name, fresh) {
   const s = fresh ? null : await get('now-' + name), hs = s ? await get('hist-' + name) : null;
   if (opening !== mine) return;
   const n = new Sim(name, s ? s.seed : (Math.random() * 1e9) | 0);
-  if (s) { n.cx = s.cx; n.mean = s.mean; n.restore(s.snap); n.outSed = s.feed; n.flow = s.flow; hist = (hs || []).filter(k => k.step <= n.step_); }
+  if (s) { n.cx = s.cx; n.mean = s.mean; n.restore(s.snap); if (!s.snap.ends) { n.level(); for (let k = 0; k < 900; k++) n.step(); } n.flow = s.flow; hist = (hs || []).filter(k => k.step <= n.step_); }
   if (!s) for (let k = 0; k < 1100; k++) n.step();
   sim = n; if (!hist.length) hist.push(sim.snapshot());
   $('#flow').value = sim.flow; fit(); seedParticles(); setTool(name === 'rocks' ? 'rock' : 'dig'); setSpeed(1); timeline();
@@ -122,7 +122,7 @@ function work(a, b, still) {
   const depth = scene === 'rocks' ? 0.13 : 0.12;
   for (let k = 1; k <= n; k++) {
     const x = a.x + (b.x - a.x) * k / n, y = a.y + (b.y - a.y) * k / n, w = still ? 0.12 : d / n;
-    if (tool === 'dig') sim.sculpt(x, y, r, -depth * w); else if (tool === 'raise') sim.sculpt(x, y, r, depth * w); else if (tool === 'plant') sim.plant(x, y, r);
+    if (tool === 'dig') sim.cut(stroke.cut, x, y, r, depth * w); else if (tool === 'raise') sim.sculpt(x, y, r, depth * w); else if (tool === 'plant') sim.plant(x, y, r);
   }
 }
 canvas.addEventListener('pointerdown', e => {
@@ -136,7 +136,7 @@ canvas.addEventListener('pointerdown', e => {
   stroke = { t: performance.now(), a: world(e.clientX, e.clientY), live: false };
 });
 function begin() {
-  stroke.live = true; const w = stroke.a;
+  stroke.live = true; const w = stroke.a; stroke.cut = sim.beginCut(w.x, w.y);
   if (tool === 'rock') {
     held = sim.rockAt(w.x, w.y, 2.5);
     if (!held) { if (sim.rocks.length >= 24) { say('That is all the rocks there are. Move one.'); return; } held = sim.addRock(w.x, w.y, SCENES[scene].rockR * (0.65 + Math.random() * 0.6)); }
@@ -226,7 +226,7 @@ function frame() {
   if (!sim) return;
   const t0 = performance.now();
   if (stroke && !stroke.live && t0 - stroke.t > 90) begin();
-  if (last && brush && !view) work(last, last, true);
+  if (stroke && last && brush && !view) work(last, last, true);
   if (held) { // heavy: the rock lags the finger
     held.x += (clampR(held.tx, sim.W) - held.x) * 0.22; held.y += (clampR(held.ty, sim.H) - held.y) * 0.22;
   }

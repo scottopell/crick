@@ -1,11 +1,11 @@
-import { X0, Y0, GW, GH, CELL } from './world.js?v=9';
+import { X0, Y0, GW, GH, CELL } from './world.js?v=10';
 const VS = `#version 300 es
 in vec2 p; out vec2 s; void main(){ s=p; gl_Position=vec4(p,0.,1.); }`;
 const FS = `#version 300 es
 precision highp float; precision highp sampler2D;
 in vec2 s; out vec4 o;
 uniform sampler2D A, B, C; uniform vec2 G, view, cam; uniform float scale, T, slope;
-uniform vec4 R[24]; uniform float held[24]; uniform int nR; uniform vec4 brush; uniform float cs; uniform float hasW; uniform vec4 WR; uniform vec3 Qs; uniform vec4 Se; uniform vec2 Sn; uniform float rain;
+uniform vec4 R[24]; uniform float held[24]; uniform int nR; uniform vec4 brush; uniform float cs; uniform float hasW, oy, Md; uniform vec4 WR; uniform vec3 Qs; uniform vec4 Se; uniform vec2 Sn; uniform float rain;
 float hash(vec2 p){ p=fract(p*vec2(123.34,456.21)); p+=dot(p,p+45.32); return fract(p.x*p.y); }
 float ns(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f);
   return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y); }
@@ -13,7 +13,8 @@ float fb(vec2 p){ return ns(p)*.5+ns(p*2.1+7.)*.3+ns(p*4.3+3.)*.2; }
 // How far inside the editable slice a point is: 1 inside, 0 out in the wider world.
 float inside(vec2 w){ vec2 m=min(w-vec2(2.,3.),G-vec2(3.,4.)-w); return hasW>.5?smoothstep(0.,2.5,min(m.x,m.y)):1.; }
 vec4 world(vec2 w){ vec4 c=texture(C,(w-WR.xy)/WR.zw); float q=w.y<0.?mix(Qs.y,Qs.x,clamp(-w.y/300.,0.,1.)):Qs.z;
-  float hw=clamp((-c.y+(q-1.)*1.1)*.2,0.,.62); if(w.y>330.) hw=max(hw*step(-1.05,c.x),-1.-c.x); return vec4(c.x,hw,c.z,.004*q); }
+  float hw=clamp((-c.y+(q-1.)*1.1)*.2,0.,.62); float wy=w.y+oy; if(wy>444.) hw=max(hw*step(-1.05,c.x),-1.-c.x);
+  float off=max(max(-w.y,w.y-G.y),0.); return vec4(c.x,hw,c.z,mix(Md,.004*q,smoothstep(0.,170.,off))); }
 vec4 sA(vec2 w){ float k=inside(w); if(k>=1.) return texture(A,(w+.5)/G); vec4 o=world(w); return k<=0.?o:mix(o,texture(A,(w+.5)/G),k); }
 vec4 sB(vec2 w){ float k=inside(w); if(k>=1.) return texture(B,(w+.5)/G); vec4 c=texture(C,(w-WR.xy)/WR.zw);
   vec4 o=vec4(0.,c.y<1.5?.85:.12,0.,c.w); return k<=0.?o:mix(o,texture(B,(w+.5)/G),k); }
@@ -64,7 +65,7 @@ void main(){
   float f1=fract(T*.35), f2=fract(T*.35+.5);
   float r1=fb((w-v*f1*2.6)*vec2(1.5)), r2=fb((w-v*f2*2.6)*vec2(1.5)+19.);
   float rip=mix(r1,r2,abs(f1*2.-1.));
-  float sea=(1.-inn)*smoothstep(.0,.25,-1.-a.x)*step(330.,w.y);
+  float sea=(1.-inn)*smoothstep(.0,.25,-1.-a.x)*step(444.,w.y+oy);
   vec3 deep=mix(vec3(.05,.27,.32),vec3(.36,.31,.21),clamp(a.w*42.,0.,.6));
   vec3 wc=mix(c*vec3(.62,.86,.84),deep,1.-exp(-hw*3.6));
   float sl=(rip-.5)*smoothstep(.05,.9,sp);
@@ -94,9 +95,9 @@ void main(){
       rc=mix(rc,vec3(.36,.42,.27),smoothstep(.55,.75,fb(d*.8+q.w*70.))*.55);
       rc*=.35+.95*max(0.,dot(rn,L)); c=mix(c,rc,smoothstep(1.,.93,l)); } }
   // storm over the mountains
-  if(rain>.01&&hasW>.5){ float cl=fb(w*.018+vec2(T*.02,0.))+.35*fb(w*.06-vec2(T*.03,0.)); float k=rain*smoothstep(-20.,-130.,w.y)*smoothstep(.45,.85,cl);
+  if(rain>.01&&hasW>.5){ float cl=fb(w*.018+vec2(T*.02,0.))+.35*fb(w*.06-vec2(T*.03,0.)); float k=rain*smoothstep(-190.,-270.,w.y+oy)*smoothstep(.45,.85,cl);
     c=mix(c,mix(vec3(.30,.33,.37),vec3(.62,.65,.68),smoothstep(.6,1.1,cl)),k*.82); }
-  if(hasW>.5){ vec2 q=abs(w-G*.5)-G*.5; float d=abs(max(q.x,q.y)); c=mix(c,vec3(1.,.97,.86),mix(.42,.8,far)*(1.-smoothstep(1./scale,2.4/scale,d))); }
+  if(hasW>.5){ vec2 q=abs(w-G*.5)-G*.5; float d=abs(max(q.x,q.y)); c=mix(c,vec3(1.,.97,.86),.2*(1.-far)*(1.-smoothstep(1./scale,2.4/scale,d))); }
   if(brush.z>0.){ float d=abs(length(w-brush.xy)-brush.z); c=mix(c,vec3(1.),.6*(1.-smoothstep(0.,1.6/scale*brush.w,d))); }
   vec2 m=min(w,G-w); if(hasW<.5) c*=.75+.25*smoothstep(0.,6.,min(m.x,m.y));
   o=vec4(c,1.);
@@ -161,7 +162,7 @@ export class Renderer {
     gl.uniform1i(U.A, 0); gl.uniform1i(U.B, 1); gl.uniform2f(U.G, W, H); gl.uniform2f(U.view, cw, ch);
     gl.uniform2f(U.cam, cam.x, cam.y); gl.uniform1f(U.scale, cam.s); gl.uniform1f(U.T, t % 1000);
     gl.uniform1f(U.cs, f.crown); const k = f.sky;
-    gl.uniform1i(U.C, 2); gl.uniform1f(U.hasW, f.world ? 1 : 0); gl.uniform4f(U.WR, X0, Y0, GW * CELL, GH * CELL);
+    gl.uniform1i(U.C, 2); gl.uniform1f(U.hasW, f.world ? 1 : 0); gl.uniform4f(U.WR, X0, Y0 - f.oy, GW * CELL, GH * CELL); gl.uniform1f(U.oy, f.oy); gl.uniform1f(U.Md, f.murk);
     gl.uniform3f(U.Qs, f.q[0], f.q[1], f.q[2]); gl.uniform1f(U.rain, f.rain);
     gl.uniform4f(U.Se, k.grow > 1 ? Math.max(0, 1 - k.dry * 2) : 0, k.dry, k.autumn, k.winter);
     gl.uniform2f(U.Sn, 24 - 21 * k.snow, 0.62 * k.winter * Math.min(1, k.snow * 1.6));

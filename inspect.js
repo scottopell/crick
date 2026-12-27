@@ -2,7 +2,7 @@
 const near = (a, b, c, v) => v < a ? 0 : v < b ? 1 : v < c ? 2 : 3;
 // f: fields being shown, i: cell, old: an earlier snapshot to compare with, when: its label
 export function ground(sim, f, i, live, old, when, dams) {
-  const D = sim.scene === 'plain' ? 1 : 2.2, h = f.h[i], z = f.z[i], veg = f.veg[i], tree = f.tree[i], reed = f.reed[i], sp = Math.hypot(f.u[i], f.v[i]);
+  const D = sim.scene === 'rocks' ? 2.2 : 1, h = f.h[i], z = f.z[i], veg = f.veg[i], tree = f.tree[i], reed = f.reed[i], sp = Math.hypot(f.u[i], f.v[i]);
   let t, w = [];
   const dam = dams.find(d => d.c.includes(i));
   if (dam) { t = 'Beaver dam'; w.push(dam.p > 0.9 ? 'Sound.' : dam.p > 0.6 ? 'Needs work.' : 'Weak. High water could take it.'); }

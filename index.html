@@ -68,6 +68,11 @@ input[type=range]{flex:1;width:100%;min-width:0;height:32px;margin:0;accent-colo
 #top button{white-space:nowrap}
 @media (max-width:360px){#top button{padding:0 8px;font-size:14px}.row>button{font-size:14px}}
 @media (min-width:640px){#zoom,#right{bottom:calc(env(safe-area-inset-bottom) + 8px)}#zoom{left:calc(env(safe-area-inset-left) + 8px)}#right{right:calc(env(safe-area-inset-right) + 8px)}}
+#goal{padding:4px 0 12px;font-size:14px}#goal[hidden],#goalbar[hidden],#goalgo[hidden]{display:none}#goal>div:first-child{display:flex;justify-content:space-between;font-size:15px}#goal p{margin:6px 0 0;color:#c9c8bf}
+#goalbar{height:8px;border-radius:4px;background:#46504a;margin-top:8px;overflow:hidden}#goalbar i{display:block;height:100%;background:#e08a6c}
+#goalgo{background:#e9e3d2;color:#1b211f;margin-top:10px;width:100%}
+#pick{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(calc(100vw - 32px),380px);padding:16px;z-index:4;display:grid;gap:8px;background:rgba(24,29,27,.95)}#pick[hidden],#pick button[hidden],.away #pick{display:none}
+#pick h2{font-size:19px;margin:0}#pick p{margin:0 0 4px;color:#c9c8bf}#pick button{background:#3a443f;padding:12px 14px;text-align:left}#pick button b{display:block;font-size:16px}#pick button span{font-size:14px;color:#d6d4ca}#pick #picklater{background:none;text-align:center;padding:0}
 .book #zoom,.book #right{visibility:hidden}
 </style>
 </head>
@@ -88,7 +93,7 @@ input[type=range]{flex:1;width:100%;min-width:0;height:32px;margin:0;accent-colo
 <div id="zoom" class="pane"><button id="worldbtn" aria-label="Show or leave the wider world">World</button><button id="zin" aria-label="Zoom in">+</button><button id="zout" aria-label="Zoom out">&minus;</button></div>
 <div id="note" class="pane" role="status"></div>
 <div id="right"><div id="undobox" class="pane" hidden><button id="undo">Undo</button></div><div id="comparebox" class="pane"><button id="compare">Before</button></div><div class="pane"><button id="lifebtn" aria-pressed="false">Wildlife</button></div></div>
-<section id="book" class="pane" aria-label="Wildlife" hidden><header><h2>Wildlife</h2><button id="bookx">Close</button></header><div id="kinds"></div><div id="log"></div></section>
+<section id="book" class="pane" aria-label="Wildlife" hidden><header><h2>Wildlife</h2><button id="bookx">Close</button></header><div id="goal" hidden><div><b id="goalt"></b><b id="goaln"></b></div><div id="goalbar"><i></i></div><p id="goalw"></p><button id="goalgo" hidden>Choose a valley</button></div><div id="kinds"></div><div id="log"></div></section>
 <div id="dock" class="pane">
   <div id="card" role="status" hidden><div><b id="cardt"></b><p id="cardw"></p></div><button id="follow" aria-pressed="false">Follow</button><button id="cardx" aria-label="Close">Close</button></div>
   <div id="timebar"><span id="when">Spring, year 1</span><input id="time" type="range" min="0" max="1" value="1" step="1" aria-label="Look back in time"></div>
@@ -96,8 +101,9 @@ input[type=range]{flex:1;width:100%;min-width:0;height:32px;margin:0;accent-colo
   <div id="stats"><div><b id="snow">None</b>Mountain snow</div><div><b id="river">Normal</b>River</div><div><b id="delta">0%</b>Delta growth</div></div>
   <div class="row" id="past"><button id="play">Play</button><button id="fork">Restart here</button><button id="now" aria-pressed="true">Now</button></div>
 </div>
+<section id="pick" class="pane" aria-label="Open a new valley" hidden><h2>Salmon opened the way</h2><p>A strong run made it through. Pick a valley to open.</p><button id="pickup"><b>Upstream</b><span>Steep, stony, quick water. Shapes the channels and gravel that reach you.</span></button><button id="pickdown"><b>Downstream</b><span>Flat, wet, slow water. Lives with whatever you send it.</span></button><button id="picklater">Later</button></section>
 <div id="bar"></div>
 <div id="stopbox" class="pane"><button id="stop">Stop here</button></div>
-<script type="module" src="main.js?v=9"></script>
+<script type="module" src="main.js?v=10"></script>
 </body>
 </html>

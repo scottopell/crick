@@ -27,9 +27,15 @@ All of it is plain data inside each snapshot, so looking back or restarting incl
 
 Soaking ground takes at most about a third of the normal river, so the river always reaches the sea.
 
-World (`world.js`, plain only, read-only): mountains feed the valley water and
-gravel; whatever the valley loses, plus fine mud that reeds can catch, builds the
-delta. Influence runs downstream only. Delta growth is exaggerated about 3x.
+Valleys: up to three, stacked along one river (`up`, `home`, `down`), each its own `Sim` with its own
+history. A strong autumn salmon run through a valley (`GOAL` in `life.js`) earns one new valley, upstream or
+downstream. Salmon need every valley between them and the sea to be passable. The valley you are in runs first;
+the others keep pace in spare time and catch up when entered. Between valleys: where water crosses and how much
+gravel comes with it. How much water there is comes from the weather, so soaking or dams above do not change it.
+
+World (`world.js`, not for rocks): the painted land around the valleys, plus the delta, fed by whatever the lowest
+valley loses and by fine mud that reeds can catch. Valley edges run on into the painting so no border shows.
+Delta growth is exaggerated about 3x.
 
 `sim.js` is the river (no DOM, runs in Node). `render.js` draws it. `main.js` is touch, time and saving.
 

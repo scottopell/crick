@@ -1,7 +1,7 @@
 // Miniature river: local-inertial shallow water + erodible bed + plants.
 // Units are arbitrary "cells". Runs in browsers and in Node (no DOM use).
-import { climate } from './climate.js?v=9';
-import { Life, TICK } from './life.js?v=9';
+import { climate } from './climate.js?v=10';
+import { Life, TICK } from './life.js?v=10';
 const G = 9.8, DRY = 0.004;
 
 export function rng(seed) {
@@ -37,28 +37,35 @@ export const SCENES = {
   },
 };
 
+// Neighbouring valleys: the same rules on steeper, stonier ground above and flatter ground below.
+SCENES.up = { ...SCENES.plain, slope: 0.015, wander: 9, relief: 0.2, rocks: 4, rockR: 2 };
+SCENES.down = { ...SCENES.plain, slope: 0.0115, wander: 16, relief: 0.13 };
+
 const act0 = (qs, i, j) => qs[i] > 0 && qs[j] > 0;
 
 export class Sim {
-  constructor(scene, seed = 1) {
+  // site: { cx, end } fixes where the river enters and leaves, so valleys line up
+  constructor(scene, seed = 1, site = {}) {
+    this.site = site;
     this.scene = scene; this.p = SCENES[scene]; this.seed = seed;
     const { W, H } = this.p, N = W * H;
     this.W = W; this.H = H; this.N = N;
     for (const k of ['z', 'h', 'qx', 'qy', 'u', 'v', 'qs', 'veg', 'rock', 'near', 'dz', 'lim', 'nqx', 'nqy', 'mud', 'b', 'e', 'reed', 'tree', 'moist', 'cv'])
       this[k] = new Float32Array(N);
     this.rocks = []; this.step_ = 0; this.flow = 1; this.flood = 0; this.exported = 0; this.soak = 1; this.gravel = 0.3; this.now = climate(seed, 0);
-    this.rand = rng(seed); this.life = new Life(this); this.generate();
+    this.load = 1; this.out = new Float32Array(W); this.rand = rng(seed); this.life = new Life(this); this.generate();
   }
 
   generate() {
-    const { W, H, p } = this, r = this.rand;
+    const { W, H, p, site } = this, r = this.rand;
     const a = noise(W, H, 22, r), b = noise(W, H, 7, r), c = noise(W, H, 2, r);
     const ph = r() * 6.28, ph2 = r() * 6.28;
-    this.cx = W * (0.42 + r() * 0.16) | 0;
+    this.cx = W * (0.42 + r() * 0.16) | 0; if (site.cx) this.cx = site.cx;
     let sum = 0;
     for (let y = 0; y < H; y++) {
       const ramp = Math.min(1, y / 40);
-      const mid = this.cx + ramp * p.wander * (Math.sin(y / 27 + ph) - Math.sin(ph) * (1 - ramp) + 0.4 * Math.sin(y / 11 + ph2));
+      let mid = this.cx + ramp * p.wander * (Math.sin(y / 27 + ph) - Math.sin(ph) * (1 - ramp) + 0.4 * Math.sin(y / 11 + ph2));
+      if (site.end) { const t = Math.max(0, Math.min(1, (y - H * 0.45) / (H * 0.45))); mid += (site.end - mid) * t * t * (3 - 2 * t); }
       for (let x = 0; x < W; x++) {
         const i = y * W + x, d = Math.abs(x - mid) / (p.chan / 2);
         const edge = Math.max(0, Math.abs(x - W / 2) / (W / 2) - 0.8) * 5;
@@ -71,11 +78,33 @@ export class Sim {
     }
     this.mean = sum / this.N;
     this.start = this.z.slice();
+    this.lip = [0, 1, 2, 3].map(r => this.z[r * W + this.cx]); this.feed = new Float32Array(W); for (let k = 0; k < p.inlet; k++) this.feed[this.cx - (p.inlet >> 1) + k] = 1 / p.inlet;
     this.z0 = this.z.slice(0, W * 4); // the river enters over a bed of fixed height
     for (let k = 0; k < p.rocks; k++)
       this.addRock(this.cx + (r() - 0.5) * p.chan * 1.2, H * (0.2 + 0.65 * (k + r() * 0.6) / p.rocks), p.rockR * (0.6 + r() * 0.6));
   }
 
+  // Water enters where the valley above lets it out, and carries as much gravel as that valley sheds.
+  join(above) {
+    const { W, feed } = this, o = above.out; let sum = 0; const q = new Float32Array(W);
+    for (let x = 4; x < W - 4; x++) { q[x] = Math.max(0, 0.25 * o[x - 1] + 0.5 * o[x] + 0.25 * o[x + 1]); sum += q[x]; }
+    if (sum < 0.2) return;
+    let s2 = 0; for (let x = 0; x < W; x++) { if (q[x] < sum * 0.012) q[x] = 0; s2 += q[x]; }
+    if (s2 > 0) for (let x = 0; x < W; x++) { feed[x] += (q[x] / s2 - feed[x]) * 0.12; if (feed[x] < 1e-4) feed[x] = 0; }
+    this.load = Math.max(0.4, Math.min(1.7, (above.shed ?? 0.04) / 0.04));
+  }
+  // A newly opened valley starts out matching the one beside it. side: 'top' or 'bottom' edge of this valley.
+  meet(o, side) {
+    const { W, H } = this, R = 40, from = side === 'top' ? H - 5 : 4, rel = (s, i, y) => s.z[i] - (H - y) * s.p.slope;
+    for (let r = 0; r < R; r++) {
+      const y = side === 'top' ? r : H - 1 - r, t = Math.max(0, 1 - Math.max(0, r - 4) / (R - 4)), k0 = t * t * (3 - 2 * t);
+      for (let x = 0; x < W; x++) {
+        const i = y * W + x, j = from * W + x, k = Math.max(0, Math.min(1, k0 * (1 + 0.5 * Math.sin(x * 0.5 + r * 0.3) * (1 - k0))));
+        this.z[i] += (rel(o, j, from) + (H - y) * this.p.slope - this.z[i]) * k;
+        this.veg[i] += (o.veg[j] - this.veg[i]) * k; if (r < 6 + 5 * Math.sin(x * 0.9)) this.tree[i] += (o.tree[j] - this.tree[i]) * k; this.reed[i] += (o.reed[j] - this.reed[i]) * k;
+      }
+    }
+  }
   at(x, y) { return Math.max(1, Math.min(this.H - 2, Math.round(y))) * this.W + Math.max(1, Math.min(this.W - 2, Math.round(x))); }
   bedAt(x, y) {
     const { W, H } = this;
@@ -180,7 +209,7 @@ export class Sim {
       this.now = climate(this.seed, this.step_);
       // High water in the mountains loosens gravel; quiet years let it run out.
       const q = this.discharge() / this.p.Q;
-      this.gravel = Math.max(0, Math.min(1, this.gravel + Math.max(0, q - 1.25) * 0.0065 - 0.0018 * this.gravel));
+      this.gravel = Math.max(0, Math.min(1, this.gravel + Math.max(0, q - 1.25) * 0.0065 * this.load - 0.0018 * this.gravel));
     }
     this.water(); if (this.step_ & 1) this.sediment();
     this.step_++;
@@ -192,8 +221,8 @@ export class Sim {
   water() {
     const { W, H, N, z, h, qx, qy, nqx, nqy, u, v, rock, lim, p } = this, dt = p.dt, cf = p.cf;
     // inflow at the top edge
-    const per = this.discharge() * dt / p.inlet, x0 = this.cx - (p.inlet >> 1);
-    for (let k = 0; k < p.inlet; k++) h[W + x0 + k] += per;
+    const per = this.discharge() * dt, feed = this.feed;
+    for (let x = 1; x < W - 1; x++) if (feed[x] > 0) h[W + x] += per * feed[x];
     const adv = p.advect, { b, e, cv, reed, tree } = this;
     // Waves in deep water outrun the time step and make pools flash between full and empty.
     // Past this depth, pressure stops growing: deep pools slosh a little slower and stay calm.
@@ -314,8 +343,12 @@ export class Sim {
     // Upstream supplies what the current carries off, holding the entry bed at a set level. That level
     // rises and falls with gravel washed out of the mountains: channels clog and split, then cut down and leave old arms dry.
     const lift = p.pulse * this.gravel;
-    const n = p.inlet, x0 = this.cx - (n >> 1);
-    for (let r = 1; r <= 3; r++) for (let k = 0; k < n; k++) { const i = r * W + x0 + k; z[i] += (this.z0[i] + lift - z[i]) * 0.02; }
+    for (let r = 1; r <= 3; r++) for (let x = 2; x < W - 2; x++) if (this.feed[x] > 0) {
+      const i = r * W + x, own = Math.abs(x - this.cx) <= p.inlet >> 1; // the valley's first channel keeps its own shape
+      z[i] += ((own ? this.z0[i] : Math.min(this.z0[i], this.lip[r] + 0.08)) + lift - z[i]) * 0.02 * Math.min(1, this.feed[x] * p.inlet);
+    }
+    for (let x = 1, i = (H - 1) * W + 1; x < W - 1; x++, i++) this.out[x] += (qy[i] - this.out[x]) * 0.002;
+    this.shed = (this.shed ?? 0.04) + ((this.exported - (this.sent ?? this.exported)) / 2 - (this.shed ?? 0.04)) * 0.0006; this.sent = this.exported;
     // Thin, slow spill soaks into the ground and drops silt, rebuilding banks.
     // Soaked ground fills up: all of it together takes at most a third of the normal river, or the river would never
     // reach the sea. Most of a flood's extra water can still sink in as it spreads.
@@ -368,7 +401,7 @@ export class Sim {
     for (let i = 0; i < N; i++) {
       z[i] = Math.max(0, Math.min(65535, this.z[i] * 5000)); h[i] = Math.min(255, this.h[i] * 100); veg[i] = this.veg[i] * 127; reed[i] = this.reed[i] * 255; tree[i] = this.tree[i] * 255;
     }
-    return { life: this.life.pack(), gravel: this.gravel, ends: 1, vq: 127, step: this.step_, z, h, veg, reed, tree, rocks: this.rocks.filter(k => !k.held).map(k => ({ ...k })) };
+    return { out: this.out.slice(), feed: this.feed.slice(), shed: this.shed, load: this.load, life: this.life.pack(), gravel: this.gravel, ends: 1, vq: 127, step: this.step_, z, h, veg, reed, tree, rocks: this.rocks.filter(k => !k.held).map(k => ({ ...k })) };
   }
   restore(s) {
     for (let i = 0; i < this.N; i++) { this.z[i] = s.z[i] / 5000; this.h[i] = s.h[i] / 100; 
@@ -377,6 +410,6 @@ export class Sim {
       this.tree[i] = s.tree ? s.tree[i] / 255 : Math.max(0, g - 1) * 0.6; this.reed[i] = s.reed ? s.reed[i] / 255 : 0;
      }
     this.qx.fill(0); this.qy.fill(0); this.u.fill(0); this.v.fill(0); this.mud.fill(0); this.qs.fill(0);
-    this.rocks = s.rocks.map(k => ({ ...k })); this.step_ = s.step; this.flood = 0; this.gravel = s.gravel ?? 0.3; this.now = climate(this.seed, s.step); this.life.restore(s.life); this.stampRocks();
+    this.rocks = s.rocks.map(k => ({ ...k })); this.step_ = s.step; this.flood = 0; this.gravel = s.gravel ?? 0.3; this.now = climate(this.seed, s.step); this.life.restore(s.life); if (s.out) { this.out.set(s.out); this.feed.set(s.feed); this.shed = s.shed; this.load = s.load; } this.stampRocks();
   }
 }

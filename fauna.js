@@ -13,7 +13,7 @@ export class Fauna {
     if (this.used) { g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, c.width, c.height); this.used = false; }
     if (!o.s) return; this.used = true;
     this.o = o; this.t = t; this.dt = o.moving ? Math.min(0.05, dt) : 0; this.d = d; this.w = w; this.h = h;
-    if (o.world) { this.geese(); this.migrate(); return; }
+    if (o.world) { this.plots(); this.geese(); this.migrate(); return; }
     if (!this.spots || t - this.spotT > 1.5) this.look();
     this.tracks(); this.dams(); this.swim(); this.salmon(); this.beaver(); this.graze(); this.hunt(); this.g.globalAlpha = 1; this.wade(); if (!o.big) this.migrate();
     if (o.sel) this.mark(o.sel.x, o.sel.y, o.sel.r);
@@ -27,6 +27,15 @@ export class Fauna {
     return best;
   }
   mark(x, y, r) { const { g } = this; if (!this.pen(x, y, 0, 1, 1)) return; const u = Math.max(1, this.o.k); g.lineWidth = 1.6 / u; g.strokeStyle = 'rgba(255,255,255,.95)'; g.beginPath(); g.arc(0, 0, Math.max(r, 11 / u), 0, TAU); g.stroke(); g.lineWidth = 1 / u; g.strokeStyle = 'rgba(0,0,0,.45)'; g.beginPath(); g.arc(0, 0, Math.max(r, 11 / u) + 1.3 / u, 0, TAU); g.stroke(); }
+  // Valleys on the big map: yours outlined, ones you could open dashed.
+  plots() {
+    const { g, o, d } = this;
+    for (const p of o.plots || []) {
+      const X = (0 - o.cam.x) * o.k + this.w / 2, Y = (p.y - o.cam.y) * o.k + this.h / 2, W = o.W * o.k, H = o.H * o.k; g.setTransform(d, 0, 0, d, 0, 0);
+      g.globalAlpha = p.state === 'shut' ? 0.45 : 0.95; g.setLineDash(p.state === 'open' ? [] : [6, 5]); g.strokeStyle = '#fff7df'; g.lineWidth = p.here ? 2.5 : 1.5; g.strokeRect(X, Y, W, H); g.setLineDash([]);
+      g.font = '600 13px ui-rounded,-apple-system,system-ui,sans-serif'; g.textAlign = 'center'; const lines = p.text.split('\n'); lines.forEach((l, k) => { const y = Math.min(Y + H - 24, Math.max(Y + H / 2, 84)) + (k - (lines.length - 1) / 2) * 17; g.lineWidth = 3.5; g.strokeStyle = 'rgba(20,26,24,.75)'; g.strokeText(l, X + W / 2, y); g.fillStyle = '#fff'; g.fillText(l, X + W / 2, y); }); g.globalAlpha = 1;
+    }
+  }
   // place the pen at a land position; size in cells, never smaller than `min` css px
   pen(x, y, a, size, min) {
     const { o, d } = this, X = (x - o.cam.x) * o.k + this.w / 2, Y = (y - o.cam.y) * o.k + this.h / 2, s = Math.max(size * o.k, min) * d;
@@ -131,7 +140,13 @@ export class Fauna {
       if (!q.to) { if ((q.wait -= dt) < 0) { const r = Math.random(), d = c.dam, m = -d.a + Math.random() * (d.a + d.b); q.to = r < 0.4 ? { x: d.x + d.px * m, y: d.y + d.py * m, load: 1 } : r < 0.7 && c.tx ? { x: c.tx, y: c.ty } : { x: c.x + (Math.random() - 0.5) * 14, y: c.y + (Math.random() - 0.5) * 14 }; } }
       else { const dx = q.to.x - q.x, dy = q.to.y - q.y, L = Math.hypot(dx, dy); q.a = turn(q.a, Math.atan2(dy, dx) + 0.3 * Math.sin(t + q.n), dt * 3); if (L < 1) { q.wait = 2 + Math.random() * 4; q.load = 0; q.to = null; } else { q.load = q.to.load; const v = f.h[this.at(q.x, q.y)] > 0.08 ? 4.5 : 2.2; q.x += dx / L * v * dt; q.y += dy / L * v * dt; } }
       const wet = f.h[this.at(q.x, q.y)] > 0.08;
-      if (this.pen(q.x, q.y, q.a, 2, 7.5)) { if (wet && q.to) { this.line([-1.2, -0.45, 0.4, 0, -1.2, 0.45], 0.07, 'rgba(235,245,240,.55)'); } this.line([-0.62, 0, -0.42, 0], 0.24, '#2c2521'); this.oval(-0.05, 0, 0.4, 0.24, '#5a3c22'); this.oval(0.32, 0, 0.17, 0.15, '#744f2e'); if (q.load) this.line([0.45, -0.6, 0.45, 0.6], 0.1, '#a98554'); }
+      // beaver: near-black, round, low, with a broad paddle tail
+      if (this.pen(q.x, q.y, q.a, 2.1, 9)) {
+        if (wet && q.to) this.line([-1.3, -0.5, 0.45, 0, -1.3, 0.5], 0.07, 'rgba(235,245,240,.6)');
+        const fl = 0.05 * Math.sin(t * 5 + q.n); this.oval(-0.62, fl, 0.27, 0.17, '#15110f'); this.line([-0.8, fl - 0.08, -0.5, fl + 0.08], 0.025, '#4b433d'); this.line([-0.8, fl + 0.08, -0.5, fl - 0.08], 0.025, '#4b433d');
+        this.oval(-0.02, 0, 0.4, 0.33, '#2b1c13'); this.oval(-0.04, 0, 0.24, 0.17, '#46301f'); this.oval(0.36, 0, 0.19, 0.2, '#3a2617'); this.oval(0.3, -0.17, 0.05, 0.05, '#15110f'); this.oval(0.3, 0.17, 0.05, 0.05, '#15110f');
+        if (q.load) this.line([0.52, -0.75, 0.52, 0.75], 0.12, '#c39a63');
+      }
     });
   }
 
@@ -153,12 +168,14 @@ export class Fauna {
   legs(q, l, w, col) { const s = q.v > 0.3 ? Math.sin(this.t * (5 + q.v) + q.n) * 0.14 : 0; for (const [x, y, m] of [[0.2, -1, 1], [0.2, 1, -1], [-0.25, -1, -1], [-0.25, 1, 1]]) this.line([x, y * 0.1, x + s * m, y * l], w, col); }
   graze() {
     const { o, t } = this, d = o.s.deer; if (!d) { this.deer.length = 0; return; }
-    const snow = o.sky.winter * o.sky.snow > 0.3, body = snow ? '#7a6450' : '#a5683a', dark = snow ? '#54463a' : '#6d4325';
+    // deer: pale, long-legged and slim, with a white rump; fawns are spotted, stags carry antlers
+    const snow = o.sky.winter * o.sky.snow > 0.3, body = snow ? '#a48a6d' : '#d79a5b', dark = snow ? '#6d5a47' : '#a5683a';
     this.herdTo(this.deer, d.n, d, 3 + Math.sqrt(d.n) * 2, 2.2, (q, k) => {
-      const buck = k % 4 === 0, S = k % 5 === 4 ? 1.7 : 2.4; this.g.globalAlpha = 0.3 * q.vis; if (this.pen(q.x + 0.7, q.y + 0.8, q.a, S, 8)) this.oval(0, 0, 0.45, 0.17, 'black'); this.g.globalAlpha = q.vis;
-      if (!this.pen(q.x, q.y, q.a, S, 8)) return; this.legs(q, 0.23, 0.06, dark); this.oval(-0.05, 0, 0.38, 0.16, body); this.oval(-0.41, 0, 0.07, 0.08, '#f2e9d8');
-      const e = q.v < 0.3 ? 0.1 * Math.sin(t * 0.7 + q.n) : 0; this.line([0.26, 0, 0.45, e], 0.13, body); this.oval(0.5, e, 0.11, 0.07, dark);
-      if (buck && o.sky.p > 0.3) this.line([0.62, e - 0.24, 0.5, e - 0.18, 0.46, e, 0.5, e + 0.18, 0.62, e + 0.24], 0.045, '#d9c7a2');
+      const buck = k % 4 === 0, fawn = k % 5 === 4, S = fawn ? 2.1 : 3.1, m = fawn ? 8 : 11; this.g.globalAlpha = 0.3 * q.vis; if (this.pen(q.x + 0.9, q.y + 1, q.a, S, m)) this.oval(0, 0, 0.45, 0.15, 'black'); this.g.globalAlpha = q.vis;
+      if (!this.pen(q.x, q.y, q.a, S, m)) return; this.legs(q, 0.27, 0.05, dark); this.oval(-0.06, 0, 0.36, 0.125, body); this.oval(-0.38, 0, 0.09, 0.1, '#fffaf0');
+      if (fawn) for (let j = 0; j < 6; j++) this.oval(-0.25 + 0.08 * j, j % 2 ? 0.05 : -0.05, 0.022, 0.022, '#fff6e2');
+      const e = q.v < 0.3 ? 0.1 * Math.sin(t * 0.7 + q.n) : 0; this.line([0.24, 0, 0.47, e], 0.09, body); this.oval(0.53, e, 0.1, 0.055, dark); this.line([0.46, e - 0.13, 0.48, e, 0.46, e + 0.13], 0.045, body);
+      if (buck && o.sky.p > 0.3) { this.line([0.5, e - 0.04, 0.42, e - 0.26, 0.62, e - 0.34], 0.045, '#f4e6c6'); this.line([0.5, e + 0.04, 0.42, e + 0.26, 0.62, e + 0.34], 0.045, '#f4e6c6'); }
     });
   }
   hunt() {
@@ -189,7 +206,7 @@ export class Fauna {
     const { o, dt } = this, p = o.sky.p, dir = p > 0.6 && p < 0.72 ? 1 : p < 0.1 ? -1 : 0;
     if (this.skein) { const q = this.skein; q.y += q.dir * dt * (o.world ? 45 : 24); q.x += dt * 2; if (q.y < q.a || q.y > q.b) this.skein = null; }
     const flock = o.s.geese || (dir < 0 && o.s.geeseWas) || 0;
-    if (!this.skein && dir && flock && dt && Math.random() < dt * 0.25) { const top = o.world ? -330 : -25, end = o.world ? 380 : o.H + 25; this.skein = { x: o.W * (0.25 + Math.random() * 0.5), y: dir > 0 ? top : end, a: top - 1, b: end + 1, dir, n: Math.max(5, Math.min(23, flock / 4 | 0)) }; }
+    if (!this.skein && dir && flock && dt && Math.random() < dt * 0.25) { const top = o.world ? -330 - o.oy : -25, end = o.world ? 500 - o.oy : o.H + 25; this.skein = { x: o.W * (0.25 + Math.random() * 0.5), y: dir > 0 ? top : end, a: top - 1, b: end + 1, dir, n: Math.max(5, Math.min(23, flock / 4 | 0)) }; }
     if (!this.skein) return; const q = this.skein, gap = o.world ? 5 : 3.6;
     for (let k = 0; k < q.n; k++) { const side = k % 2 ? 1 : -1, r = (k + 1) / 2 | 0, x = q.x + side * r * gap * 0.8, y = q.y - q.dir * r * gap, b = Math.sin(this.t * 8 + r * 0.7 + side); if (!o.world) { this.g.globalAlpha = 0.22; if (this.pen(x + 4, y + 5, q.dir * 1.57, 4, 9)) this.wings(b, 'black'); this.g.globalAlpha = 1; } if (this.pen(x, y, q.dir * 1.57, o.world ? 5 : 4, o.world ? 6 : 9)) { this.wings(b, '#4d463e'); this.line([0, 0, 0.42, 0], 0.09, '#2b2825'); } }
   }

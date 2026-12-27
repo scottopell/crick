@@ -1,12 +1,13 @@
 // Animals. Nobody places them: they arrive where the land suits them and leave when it stops.
 // All state is plain data in `s`, so it travels with every snapshot. No DOM; runs in Node.
 export const TICK = 25; // steps between updates
+export const GOAL = { plain: 24, down: 24, up: 18 }; // salmon through in one autumn that open a new valley
 const YEAR = 12000, DAMS = 3;
 const KIN = { fish: 'Fish are holding in the river.', heron: 'A heron has come to fish the shallows.', beaver: 'Beavers have moved in.', deer: 'Deer have come down to graze.', wolf: 'Wolves have followed the deer.', geese: 'Geese are wintering on the delta.' };
 const blank = seed => ({ v: 1, r: seed | 0, fish: 0, lim: '', run: 0, ran: -1, heron: 0, bv: [], old: [], wait: 60, deer: null, many: 0, wolf: null, geese: 0, seen: {}, log: [], tr: [], stump: [] });
 
 export class Life {
-  constructor(sim) { this.sim = sim; this.s = blank(sim.seed ^ 0x3c6ef372); this.reach = new Uint8Array(sim.N); this.queue = new Int32Array(sim.N); this.news = []; this.delta = 1; this.wet = 0.1; this.cap = 0; this.forage = 0.5; this.land = sim.scene === 'plain'; }
+  constructor(sim) { this.sim = sim; this.s = blank(sim.seed ^ 0x3c6ef372); this.reach = new Uint8Array(sim.N); this.queue = new Int32Array(sim.N); this.news = []; this.delta = 1; this.wet = 0.1; this.cap = 0; this.forage = 0.5; this.land = sim.scene !== 'rocks'; }
   rand() { const s = this.s; s.r = (s.r + 0x6d2b79f5) | 0; let t = Math.imul(s.r ^ (s.r >>> 15), 1 | s.r); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }
   tell(t) { const { s, sim } = this; s.log.push({ s: sim.step_, t }); if (s.log.length > 24) s.log.shift(); this.news.push(t); if (this.news.length > 12) this.news.shift(); }
   first(k) { if (!this.s.seen[k]) { this.s.seen[k] = this.sim.step_ + 1; this.tell(KIN[k]); return true; } return false; }
@@ -37,19 +38,23 @@ export class Life {
     this.shade = deep ? cover / deep : 0; this.dirt = deep ? dirt / deep : 0;
     this.cap = Math.min(60, deep * (this.land ? 0.02 : 0.009) * (0.35 + 2.2 * this.shade) * (1 - Math.min(0.6, this.dirt * (this.land ? 40 : 8))) * (top ? 1 : 0.4));
   }
+  // Salmon need an open way through this valley and every valley between here and the sea.
+  way() { return !!this.top && (!this.lower || this.lower.way()); }
+  strength() { return this.way() && this.s.fish > 6 ? Math.round(6 + this.s.fish * 0.5) : 0; }
   water(w) {
     const { s, cap } = this;
     s.fish += (cap - s.fish) * (cap > s.fish ? 0.012 + 0.03 * Math.min(1, w.grow) : 0.05); if (s.fish < 0.5 && cap < 1) s.fish = 0;
-    s.lim = !this.top ? 'way' : this.deep < 250 ? 'deep' : this.dirt > (this.land ? 0.014 : 0.05) ? 'mud' : this.shade < 0.25 ? 'shade' : '';
+    s.lim = !this.way() ? 'way' : this.deep < 250 ? 'deep' : this.dirt > (this.land ? 0.014 : 0.05) ? 'mud' : this.shade < 0.25 ? 'shade' : '';
     if (s.fish > 4) this.first('fish');
     // autumn run, from the sea to the mountains
     if (this.land && w.p > 0.54 && w.p < 0.72) {
-      if (s.ran !== w.year) { s.ran = w.year; s.open = 0; s.tried = 0; }
-      s.tried++; if (this.top) s.open++;
-      s.run = this.top && s.fish > 6 ? Math.round(6 + s.fish * 0.5) : 0;
+      if (s.ran !== w.year) { s.ran = w.year; s.open = 0; s.tried = 0; s.sum = 0; }
+      s.tried++; if (this.way()) s.open++;
+      s.run = this.strength(); s.sum += s.run;
       if (s.run && s.open === 4) { if (!s.seen.run) { s.seen.run = 1; this.tell('Salmon are running up from the sea.'); } }
     } else {
-      if (s.tried) { if (s.open > s.tried * 0.4) s.fish = Math.min(60, s.fish * 1.25); else if (s.seen.run) this.tell('The autumn salmon could not get through.'); s.tried = 0; }
+      if (s.tried) { s.got = Math.round(s.sum / s.tried); if (s.got >= GOAL[this.sim.scene] && !s.strong) { s.strong = w.year + 1; this.tell(`${s.got} salmon made it through. They have opened the way to a new valley.`); }
+        if (s.open > s.tried * 0.4) s.fish = Math.min(60, s.fish * 1.25); else if (s.seen.run) this.tell('The autumn salmon could not get through.'); s.tried = 0; }
       s.run = 0;
     }
     const want = w.winter > 0.3 || this.shore < 40 ? 0 : Math.min(3, s.fish / 9 | 0);
@@ -176,7 +181,7 @@ export class Life {
 // Who is here and what they say about the land.
 export function report(s, plain) {
   if (!s) return [];
-  const f = Math.round(s.fish), way = 'Way to the mountains is blocked.', list = [['Fish', f ? `${f}` : 'None', s.lim === 'way' ? way : s.lim === 'deep' ? 'Water is too shallow.' : s.lim === 'mud' ? 'Water is muddy. Banks are washing away.' : s.lim === 'shade' ? 'Want shade: trees or reeds at the edge.' : 'Deep, shaded, clear water.'],
+  const f = Math.round(s.fish), way = 'The way through is blocked.', list = [['Fish', f ? `${f}` : 'None', s.lim === 'way' ? way : s.lim === 'deep' ? 'Water is too shallow.' : s.lim === 'mud' ? 'Water is muddy. Banks are washing away.' : s.lim === 'shade' ? 'Want shade: trees or reeds at the edge.' : 'Deep, shaded, clear water.'],
     ['Herons', s.heron ? `${s.heron}` : 'None', s.heron ? 'Good fishing in the shallows.' : 'Come for plenty of fish. Gone in winter.']];
   if (!plain) return list;
   const dams = s.bv.filter(c => c.dam && c.dam.p > 0.7).length, d = s.deer, w = s.wolf;

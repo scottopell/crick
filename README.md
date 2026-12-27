@@ -20,7 +20,9 @@ the drag starts outside the patch. Edits can be undone for 15 seconds; undoing a
 Animals (`life.js` decides, `fauna.js` draws): never placed, they arrive when the land
 suits them and leave when it stops, so they double as a health meter.
 - Fish need deep, shaded, clear water joined to both ends of the valley. Herons follow fish.
-- Beavers fell trees and dam narrow wooded reaches; storms, neglect or your digging break dams.
+- Beavers fell trees and dam wooded side channels, or the main river if there is nothing quieter. Dams grow
+  sideways where water slips past and rise once sealed, until the pond suits the family. Ponds are fish nurseries;
+  drained ones turn to meadow. A colony with no pond moves. Storms, neglect or your digging break dams.
 - Deer graze the banks; many deer bring wolves, which keep them moving and off the water's edge.
 - Geese winter on the delta: more land, more geese.
 All of it is plain data inside each snapshot, so looking back or restarting includes the animals.

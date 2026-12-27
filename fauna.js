@@ -1,4 +1,5 @@
 // Draws animals on a clear layer above the land. Movement here is for the eye only; what lives where comes from life.js.
+import { spine } from './life.js?v=11';
 const TAU = 6.283, hash = n => { const s = Math.sin(n * 127.1) * 43758.5453; return s - Math.floor(s); };
 const turn = (a, b, k) => { let d = (b - a) % TAU; if (d > Math.PI) d -= TAU; if (d < -Math.PI) d += TAU; return a + d * k; };
 
@@ -119,9 +120,9 @@ export class Fauna {
     const { o } = this, { f, s, W } = o;
     for (const [x, y] of s.stump) { const i = this.at(x, y); if (f.h[i] > 0.06 || f.tree[i] > 0.3) continue; if (this.pen(x, y, 0, 1, 2.5)) { this.oval(0, 0, 0.45, 0.45, '#5b4630'); this.oval(0, 0, 0.3, 0.3, '#d9b987'); } }
     for (const d of [...s.bv.map(c => c.dam).filter(Boolean), ...s.old]) {
-      const n = Math.round((d.a + d.b) * 9 * Math.min(1, d.p)), a = Math.atan2(d.py, d.px);
+      const l = spine(d), L = l.length, n = Math.round(L * 6.3 * Math.min(1, d.p));
       for (let k = 0; k < n; k++) {
-        const r1 = hash(k + d.x * 7), r2 = hash(k * 3.7 + d.y), r3 = hash(k * 9.1 + 5), t = -d.a + (d.a + d.b) * r1, off = (r2 - 0.4) * 2.1, x = d.x + d.px * t - d.py * off, y = d.y + d.py * t + d.px * off;
+        const r1 = hash(k + d.x * 7), r2 = hash(k * 3.7 + d.y), r3 = hash(k * 9.1 + 5), m = Math.min(L - 2, k % (L - 1)), p = l[m], q = l[m + 1], a = Math.atan2(q[1] - p[1], q[0] - p[0]), off = (r2 - 0.5) * 2.1, x = p[0] + (q[0] - p[0]) * r1 - Math.sin(a) * off, y = p[1] + (q[1] - p[1]) * r1 + Math.cos(a) * off;
         if (f.z[this.at(x, y)] > d.crest + 0.12) continue; // silted over
         if (this.pen(x, y, a + (r3 - 0.5) * 1.5, 1.9, 5)) this.line([-0.5, 0, 0.5, 0], 0.17, ['#4a3622', '#6b4f31', '#8d6f49', '#3a2c1e'][k % 4]);
       }
@@ -137,7 +138,7 @@ export class Fauna {
     list.forEach((c, k) => {
       const q = beavers[k] ??= { x: c.x, y: c.y, a: 0, n: Math.random() * 99, wait: k * 2 };
       if (Math.hypot(q.x - c.x, q.y - c.y) > 45) { q.x = c.x; q.y = c.y; q.to = null; }
-      if (!q.to) { if ((q.wait -= dt) < 0) { const r = Math.random(), d = c.dam, m = -d.a + Math.random() * (d.a + d.b); q.to = r < 0.4 ? { x: d.x + d.px * m, y: d.y + d.py * m, load: 1 } : r < 0.7 && c.tx ? { x: c.tx, y: c.ty } : { x: c.x + (Math.random() - 0.5) * 14, y: c.y + (Math.random() - 0.5) * 14 }; } }
+      if (!q.to) { if ((q.wait -= dt) < 0) { const r = Math.random(), l = spine(c.dam), m = r < 0.2 ? l[0] : r < 0.4 ? l[l.length - 1] : l[Math.random() * l.length | 0]; q.to = r < 0.55 ? { x: m[0], y: m[1], load: 1 } : r < 0.8 && c.tx ? { x: c.tx, y: c.ty } : { x: c.x + (Math.random() - 0.5) * 14, y: c.y + (Math.random() - 0.5) * 14 }; } }
       else { const dx = q.to.x - q.x, dy = q.to.y - q.y, L = Math.hypot(dx, dy); q.a = turn(q.a, Math.atan2(dy, dx) + 0.3 * Math.sin(t + q.n), dt * 3); if (L < 1) { q.wait = 2 + Math.random() * 4; q.load = 0; q.to = null; } else { q.load = q.to.load; const v = f.h[this.at(q.x, q.y)] > 0.08 ? 4.5 : 2.2; q.x += dx / L * v * dt; q.y += dy / L * v * dt; } }
       const wet = f.h[this.at(q.x, q.y)] > 0.08;
       // beaver: near-black, round, low, with a broad paddle tail

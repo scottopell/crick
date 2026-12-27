@@ -1,10 +1,10 @@
-import { Sim, SCENES } from './sim.js?v=10';
-import { Renderer } from './render.js?v=10';
-import { World, headwater, SLOT, X0, Y0, GW, GH, CELL } from './world.js?v=10';
-import { climate, YEAR } from './climate.js?v=10';
-import { Fauna } from './fauna.js?v=10';
-import { report, GOAL } from './life.js?v=10';
-import { ground } from './inspect.js?v=10';
+import { Sim, SCENES } from './sim.js?v=11';
+import { Renderer } from './render.js?v=11';
+import { World, headwater, SLOT, X0, Y0, GW, GH, CELL } from './world.js?v=11';
+import { climate, YEAR } from './climate.js?v=11';
+import { Fauna } from './fauna.js?v=11';
+import { report, GOAL } from './life.js?v=11';
+import { ground } from './inspect.js?v=11';
 const $ = q => document.querySelector(q), canvas = $('#c');
 const KEEP = 160, EVERY = 250, PER_HOUR = 800, MAX_AWAY = 14000;
 let world = null, fly = null, quality = 1, fauna, sel = null, seek = null, undo = [], pan = null, glide = null;

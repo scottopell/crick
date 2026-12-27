@@ -1,5 +1,5 @@
 // The painted land around the valleys: mountains above, river mouth and sea below.
-import { rng } from './sim.js?v=10';
+import { rng } from './sim.js?v=11';
 export const X0 = -220, Y0 = -364, GW = 280, GH = 497, CELL = 2, SEA = -1;
 export const SLOT = { up: -216, home: 0, down: 216 }, PH = 216, PW = 120; // valleys, top to bottom
 const DY = 480, D0 = (DY - Y0) / CELL, DH = GH - D0; // delta rows

@@ -1,4 +1,4 @@
-import { X0, Y0, GW, GH, CELL } from './world.js?v=10';
+import { X0, Y0, GW, GH, CELL } from './world.js?v=11';
 const VS = `#version 300 es
 in vec2 p; out vec2 s; void main(){ s=p; gl_Position=vec4(p,0.,1.); }`;
 const FS = `#version 300 es

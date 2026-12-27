@@ -1,7 +1,7 @@
 // Miniature river: local-inertial shallow water + erodible bed + plants.
 // Units are arbitrary "cells". Runs in browsers and in Node (no DOM use).
-import { climate } from './climate.js?v=10';
-import { Life, TICK } from './life.js?v=10';
+import { climate } from './climate.js?v=11';
+import { Life, TICK } from './life.js?v=11';
 const G = 9.8, DRY = 0.004;
 
 export function rng(seed) {
